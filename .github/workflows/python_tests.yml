@@ -1,23 +1,56 @@
-name: Scaffold checks
+name: Replication checks and project site
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  checks:
+  reproduce:
     runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+      GKX_THREADS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-ci.txt
-      - name: Install scaffold dependencies
-        run: python -m pip install -r requirements-ci.txt
-      - name: Check Python syntax
-        run: python -m compileall -q src dodo.py
-      - name: Run credential-free scaffold pipeline
+      - name: Install CPU training and site dependencies
+        run: |
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-ci.txt
+      - name: Install report compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended lmodern
+      - name: Run tests and rebuild the synthetic pipeline
         run: python -m doit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p12-synthetic-report
+          path: _output/report.pdf
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: docs
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: reproduce
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Deploy generated site
+        id: publish
+        uses: actions/deploy-pages@v4

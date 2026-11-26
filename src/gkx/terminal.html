@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GKX 复现实验终端</title>
+<style>
+:root{font:15px/1.55 "Inter","Segoe UI","Microsoft YaHei",sans-serif;color:#182b3c;background:#f3f5f6}
+*{box-sizing:border-box}body{margin:0}header{background:#163249;color:#fff;padding:19px max(5vw,24px);display:flex;align-items:center;justify-content:space-between}h1{font-size:23px;font-weight:600;letter-spacing:.02em;margin:0}header small{color:#bed6dd}
+main{max-width:1280px;margin:auto;padding:22px}.layout{display:grid;grid-template-columns:minmax(290px,360px) minmax(0,1fr);gap:18px;align-items:start}
+section{background:white;border:1px solid #d6dfe3;border-radius:6px;padding:20px;min-width:0;margin-bottom:17px}h2{font-size:18px;margin:0 0 14px}p{margin:8px 0}.quiet,small{color:#526672;font-size:13px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:13px;font-weight:600;margin:8px 0 4px}select,input,textarea{width:100%;font:inherit;color:inherit;padding:7px;border:1px solid #acbdc6;border-radius:3px;background:white}textarea{min-height:110px;font:13px/1.5 Consolas,monospace}button{cursor:pointer;background:#086c69;color:#fff;border:0;border-radius:3px;padding:8px 16px;font:600 14px/1.5 inherit}button:disabled{cursor:wait;opacity:.6}.secondary{background:#e4eff0;color:#174d55}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0 0}.toolbar span{font-size:13px}
+.models{display:flex;flex-wrap:wrap;gap:3px 9px}.models label{font-size:13px;font-weight:400}.models input{width:auto;margin-right:3px}details{margin:12px 0}summary{cursor:pointer;color:#174d55;font-weight:600}table{width:100%;border-collapse:collapse;margin-bottom:10px;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:5px 8px;border-bottom:1px solid #dfe6eb}pre{background:#122b39;color:#d9e8ed;font:12px/1.6 Consolas,monospace;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;margin:9px 0 0}
+a{color:#006664;text-underline-offset:3px}.paths{overflow-wrap:anywhere;padding-left:20px;max-height:320px;overflow:auto}.paths li{margin:4px 0}
+#notice[role=alert]{color:#9d303a}.fitSummary{font-variant-numeric:tabular-nums}#data pre{background:#f0f4f5;color:#203541}#history{margin:0 0 6px}code{font:12px Consolas,monospace}
+@media(max-width:790px){.layout{grid-template-columns:1fr}main{padding:12px}section{padding:15px}header{padding:14px 16px}}
+</style>
+<header><h1>GKX 复现实验终端</h1><small>FINM 32800 · P12</small></header>
+<main><div class="layout">
+<div><section><h2>发起实验</h2>
+<form id="launch">
+<label for="action">执行阶段</label><select id="action">
+<option value="run">准备数据、训练并输出表图</option><option value="prepare">仅准备数据</option><option value="train">仅训练指定模型 / 年度</option><option value="replay">载入模型重新预测</option><option value="report">从现有结果生成表图</option></select>
+<div class="pair"><div><label for="dataMode">数据来源</label><select id="dataMode"><option value="debug">合成调试数据</option><option value="real">已准备的真实数据</option></select></div><div><label for="profile">训练预算</label><select id="profile"><option value="midway">Midway 精简</option><option value="strict">严格复现</option></select></div></div>
+<p class="quiet" id="modeNote"></p>
+<div class="pair"><div><label for="year">预测年份</label><input id="year" type="number" min="1900" max="2200" placeholder="全部可用年份"></div><div><label for="device">神经网络设备</label><select id="device"><option value="cpu">CPU</option><option value="auto">自动选择</option><option value="cuda">CUDA</option></select></div></div>
+<details><summary>模型与超参数</summary>
+<p class="quiet">留空使用全部模型和当前预算的候选网格。部分模型适合先在“仅训练”阶段试跑。</p>
+<div class="models" id="models"></div>
+<label for="gridModel">从默认网格中选择一个候选作为编辑起点</label><div class="pair"><select id="gridModel"></select><button class="secondary" type="button" id="example">载入首个候选</button></div>
+<label for="grid">候选参数 JSON</label><textarea id="grid" placeholder="{}" spellcheck="false"></textarea>
+<label for="costBps">每交易一美元的成本（bps，逗号分隔）</label><input id="costBps" value="0,5,10,25,50">
+</details>
+<div class="toolbar"><button id="start">开始执行</button><span id="notice" role="status"></span></div>
+</form></section>
+<section><h2>数据快照</h2><div id="data"></div></section></div>
+<div><section><h2>运行进度与日志</h2><select id="history" aria-label="选择历史实验"></select><p class="quiet" id="jobInfo"></p><pre id="log">等待首次运行。</pre></section>
+<section><h2>表图与模型参数</h2><p class="quiet fitSummary" id="counts"></p><label for="filter">按表图编号、模型或年份筛选</label><input id="filter" type="search" placeholder="例如 03、NN3、fit.json"><ul id="results" class="paths"></ul></section>
+</div></div></main>
+<script>
+const el=id=>document.getElementById(id);
+const text=(tag,content)=>{const node=document.createElement(tag);node.textContent=content;return node};
+const api=async(path,options)=>{const r=await fetch(path,options);if(!r.ok)throw Error("请求失败 ("+r.status+")");return r.json()};
+const labels={running:"运行中",finished:"已完成",failed:"失败",detached:"原终端已断开"}, actions={run:"完整流程",prepare:"准备数据",train:"训练",replay:"重算预测",report:"生成表图"};
+let files=[], lastStatus="", preferred=null, lastCatalog=0, lastData=null, polling=false;
+function notice(s,isError=false){el("notice").textContent=s;el("notice").setAttribute("role",isError?"alert":"status")}
+function note(){el("modeNote").textContent=el("dataMode").value==="debug"?"使用少量随机股票月记录和缩小的调试预算，无需 WRDS 登录。":"请先通过命令行准备本地真实数据快照。"}
+function renderFiles(){
+  const query=el("filter").value.trim().toLowerCase(), list=el("results");list.replaceChildren();
+  const matches=files.filter(f=>f.toLowerCase().includes(query)), selected=matches.slice(0,150);
+  el("counts").textContent=files.filter(f=>f.endsWith("fit.json")).length+" 份年度模型拟合记录 · "+matches.length+" 个匹配文件";
+  selected.forEach(f=>{const row=document.createElement("li"), a=text("a",f);a.href="/result/"+f.split("/").map(encodeURIComponent).join("/");a.target="_blank";a.rel="noopener";row.append(a);list.append(row)});
+  if(!selected.length)list.append(text("li",query?"没有匹配结果。":"训练或出图完成后，结果将出现在这里。"));
+  if(matches.length>selected.length)list.append(text("li","当前展示前 150 个文件，可继续筛选。"));
+}
+async function catalog(){
+  const c=await api("/api/catalog");files=c.artifacts;renderFiles();
+  const version=c.data.map(s=>s.data+s.manifest.created_utc).join();
+  if(version===lastData)return;
+  lastData=version;const view=el("data");view.replaceChildren();
+  if(!c.data.length)view.append(text("p","准备数据后，这里会显示本地文件的行数、列数、大小和数据来源。"));
+  for(const src of c.data){
+    view.append(text("strong",src.data==="debug"?"合成数据":"真实数据"));
+    const t=document.createElement("table"), heading=document.createElement("tr");
+    ["文件","行","列","MB"].forEach(v=>heading.append(text("th",v)));t.append(heading);
+    src.tables.forEach(f=>{const row=document.createElement("tr");[f.name,f.rows.toLocaleString(),f.columns,f.mb].forEach(v=>row.append(text("td",v)));t.append(row)});view.append(t);
+    const coverage=document.createElement("details"), picker=document.createElement("select"), output=text("p","");
+    coverage.append(text("summary","查看每个特征的原始观测覆盖率"),picker,output);picker.setAttribute("aria-label","选择特征");
+    Object.keys(src.coverage).forEach(name=>picker.append(new Option(name,name)));picker.onchange=()=>{const rates=src.coverage[picker.value];if(rates)output.textContent="全体股票月 "+(rates[0]*100).toFixed(1)+"% · "+src.last+" 截面 "+(rates[1]*100).toFixed(1)+"%"};picker.onchange();view.append(coverage);
+    const more=document.createElement("details");more.append(text("summary","来源、日期与版本"),text("pre",JSON.stringify(src.manifest,null,2)));view.append(more);
+  }
+}
+async function refresh(){
+  if(polling)return;polling=true;
+  try{
+    const h=el("history"), s=await api("/api/status"+(preferred?"?job="+encodeURIComponent(preferred):""));
+    h.replaceChildren();if(!s.jobs.length)h.append(new Option("尚无本终端发起的实验",""));
+    s.jobs.forEach(j=>h.append(new Option(j.id+" · "+actions[j.action]+" · "+labels[j.state],j.id)));
+    if(preferred&&s.jobs.some(j=>j.id===preferred))h.value=preferred;
+    const item=s.jobs.find(j=>j.id===h.value);el("jobInfo").textContent=item?[item.data,item.profile,item.year||"全部年份",(item.models||[]).join(", ")||"全部模型","开始 "+item.started,item.exit!=null?"退出码 "+item.exit:""].filter(Boolean).join(" · "):"";
+    el("start").disabled=!!s.active;
+    const log=el("log"), nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.textContent=s.log||"暂无日志。";if(nearEnd)log.scrollTop=log.scrollHeight;
+    const key=s.jobs.map(j=>j.id+j.state).join();if(key!==lastStatus||Date.now()-lastCatalog>10000){await catalog();lastCatalog=Date.now();lastStatus=key}
+  }catch(e){notice(e.message,true)}finally{polling=false}
+}
+el("history").onchange=()=>{preferred=el("history").value;refresh()};
+el("filter").oninput=renderFiles;el("dataMode").onchange=note;
+el("example").onclick=async()=>{try{const model=el("gridModel").value, payload=JSON.parse(el("grid").value||"{}");const q=new URLSearchParams({model,profile:el("profile").value,data:el("dataMode").value});const candidates=await api("/api/grid?"+q);payload[model]=candidates.slice(0,1);el("grid").value=JSON.stringify(payload,null,2);notice("此预算含 "+candidates.length+" 个候选，已载入首个。清空编辑框可运行默认网格。")}catch(e){notice(e.message,true)}};
+el("launch").onsubmit=async event=>{
+  event.preventDefault();try{
+    const models=Array.from(el("models").querySelectorAll(":checked"),n=>n.value);
+    const body={action:el("action").value,data:el("dataMode").value,profile:el("profile").value,device:el("device").value,models,year:el("year").value?Number(el("year").value):null,grid:JSON.parse(el("grid").value||"{}"),cost_bps:el("costBps").value};
+    const r=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(r.error)throw Error(r.error);
+    preferred=r.id;notice("实验已启动。");await refresh();
+  }catch(e){notice(e.message,true)}
+};
+async function init(){try{
+  note();const models=await api("/api/models");
+  for(const m of models){el("gridModel").append(new Option(m,m));const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.value=m;label.append(check,document.createTextNode(m));el("models").append(label)}
+  await refresh();setInterval(refresh,2000);
+}catch(e){notice(e.message,true)}}
+init();
+</script>
+</html>

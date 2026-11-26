@@ -1,29 +1,20 @@
-# Project Overview
+# Project overview
 
-## Empirical Asset Pricing via Machine Learning
+The public demonstration runs the complete forecast, portfolio and cost workflows on a seeded, 48-stock panel. The historical workflow uses the same estimators and renderers. Its source dates and validations travel with each run.
 
-FINM 32800 replication and update of Gu, Kelly, and Xiu (2020), with a proposed data-availability stress-testing extension.
+| Stage | Read | Produce |
+| --- | --- | --- |
+| Source preparation | WRDS and public series, or a reproducible fixture | Local panel, source fingerprints and pre-imputation counts |
+| Annual model jobs | Dated features and realized excess returns | Selected settings, checkpoints, stock forecasts and ablations |
+| Evaluation | Saved forecasts, holdings and market series | Six paper tables, three paper figures, coverage and costs |
+| Publication | Aggregate CSVs, figures and captions | Executed data tour, LaTeX report and ChartBook pages |
 
-| Section | Description |
-|---------|-------------|
-| Goals | Project objectives and success criteria |
-| Data Sources | Description of datasets and how they are obtained |
-| Methodology | Approach, methods, and implementation details |
+<a href="results/index.html">Open the downloadable exhibit catalog and compiled report</a>.
 
 ```{toctree}
 :maxdepth: 1
-:caption: Project Details
 
 project_overview/goals
 project_overview/data_sources
 project_overview/methodology
 ```
-
-## To-Do
-
-- [ ] Define project goals and success criteria
-- [ ] Set up data pipeline and validate outputs
-- [ ] Explore and document datasets
-- [ ] Build initial charts and notebooks
-- [ ] Write up findings
-- [x] Initialize project from template

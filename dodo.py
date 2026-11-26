@@ -1,36 +1,179 @@
-"""Initial project tasks; empirical replication tasks will be added during development."""
+"""Course pipeline. The default build is synthetic and independent of WRDS."""
+
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from settings import config, create_directories
+from doit import get_var
 
+ROOT = Path(__file__).resolve().parent
+SRC = ROOT / "src"
+sys.path.insert(0, str(SRC))
+
+from gkx.data import snapshot_path
+from gkx.validation import require_passes
+from settings import END_DATE, FIRST_OOS_YEAR, ORIGINAL_END_YEAR, create_directories, run_dirs
+
+DATA, OUTPUT = run_dirs()
+DATA_MODE = get_var("data", "debug")
+PROFILE = get_var("profile", "midway")
+if DATA_MODE not in {"debug", "real"} or PROFILE not in {"midway", "strict"}:
+    raise ValueError("Use data=debug|real and profile=midway|strict")
+DEBUG = DATA_MODE == "debug"
+DEFAULT = DEBUG and PROFILE == "midway"
+PERIODS = ("original", "update") if not DEBUG and END_DATE.year > ORIGINAL_END_YEAR else ()
+YEARS = [2003] if DEBUG else list(range(FIRST_OOS_YEAR, END_DATE.year + 1))
+SNAP = snapshot_path(DATA, DEBUG, 32800)
+RUN = OUTPUT / DATA_MODE / PROFILE
+EXHIBITS = RUN / "exhibits"
+PDF = OUTPUT / "report.pdf" if DEFAULT else RUN / "report.pdf"
+SITE = ROOT / "docs" if DEFAULT else RUN / "site"
+CLI = [sys.executable, str(SRC / "run_gkx.py")]
+OPTIONS = ["--data", DATA_MODE, "--profile", PROFILE]
+METHODS = SRC / "gkx"
+SETTINGS = str(SRC / "settings.py")
 DOIT_CONFIG = {
     "backend": "sqlite3",
     "dep_file": ".doit-db.sqlite",
-    "default_tasks": ["config", "tests"],
+    "default_tasks": ["tests", "site"],
 }
 
 
 def task_config():
-    """Create local data and output directories without downloading data."""
-    return {"actions": [create_directories], "clean": []}
+    """Create the configured local data and output directories."""
+    return {"actions": [create_directories]}
 
 
 def task_tests():
-    """Run the inherited helper tests without credentials or external data."""
+    """Run the research arithmetic, date, exhibit and template helper tests offline."""
+    return {"actions": [[sys.executable, "-m", "pytest", "-q"]], "verbosity": 2}
+
+
+def task_prepare():
+    """Generate and validate the configured panel and its source manifest."""
+    sources = ["data", "features", "accounting", "market_features"]
     return {
-        "actions": [[sys.executable, "-m", "pytest", "-q", "src/test_misc_tools.py"]],
-        "verbosity": 2,
-        "clean": [],
+        "actions": [[*CLI, "prepare", *OPTIONS]],
+        "task_dep": ["config"],
+        "file_dep": [SETTINGS, *[str(METHODS / f"{s}.py") for s in sources]],
+        "targets": [
+            str(SNAP / n)
+            for n in ("manifest.json", "panel.parquet", "monthly.parquet", "coverage.parquet")
+        ],
+    }
+
+
+def task_train():
+    """Fit all 13 models for each out-of-sample year, including annual checkpoints."""
+    from gkx.models import MODEL_NAMES
+
+    targets = [
+        RUN / "years" / str(year) / model / name
+        for year in YEARS
+        for model in MODEL_NAMES
+        for name in ("fit.json", "checkpoint.pkl", "predictions.csv", "importance.csv")
+    ]
+    return {
+        "actions": [[*CLI, "train", *OPTIONS]],
+        "task_dep": ["prepare"],
+        "file_dep": [
+            str(SNAP / "manifest.json"),
+            SETTINGS,
+            *[str(METHODS / f"{s}.py") for s in ("models", "training", "pipeline")],
+        ],
+        "targets": [
+            *[str(RUN / "years" / str(year) / "complete.json") for year in YEARS],
+            *map(str, targets),
+        ],
+    }
+
+
+def task_report():
+    """Score the annual forecasts and produce paper, validation and extension exhibits."""
+    from gkx.publication import EXHIBITS as paper_and_extension
+    from gkx.course_site import publish_period
+
+    filenames = [
+        "manifest.json",
+        "validation.csv",
+        "report.tex",
+        "report.pdf",
+        "index.html",
+        "data_tour.ipynb",
+        "forecast_periods.csv",
+        "cost_monthly.csv",
+    ]
+    filenames += [
+        f"{stem}.{ext}" for stem in paper_and_extension for ext in ("csv", "png", "pdf")
+    ]
+    return {
+        "actions": [
+            [*CLI, "report", *OPTIONS],
+            *[
+                (publish_period, [CLI, OPTIONS, period, RUN / "periods" / period])
+                for period in PERIODS
+            ],
+        ],
+        "task_dep": ["train"],
+        "file_dep": [
+            *[str(RUN / "years" / str(year) / "complete.json") for year in YEARS],
+            SETTINGS,
+            "reports/replication.tex",
+            "chartbook.toml",
+            *map(str, sorted(METHODS.glob("*.py"))),
+        ],
+        "targets": [
+            *[str(EXHIBITS / f) for f in filenames],
+            *[
+                str(RUN / "periods" / period / name)
+                for period in PERIODS
+                for name in ("report.pdf", "validation.csv")
+            ],
+        ],
+    }
+
+
+def task_audit():
+    """Fail the build if an applicable prespecified check fails."""
+    checks = [
+        EXHIBITS / "validation.csv",
+        *[RUN / "periods" / period / "validation.csv" for period in PERIODS],
+    ]
+    return {
+        "actions": [(require_passes, [file]) for file in checks],
+        "task_dep": ["report"],
+        "file_dep": list(map(str, checks)),
+    }
+
+
+def task_pdf():
+    """Compile the group's LaTeX report from generated estimates and individual exhibits."""
+    from gkx.course_site import compile_pdf
+
+    return {
+        "actions": [(compile_pdf, [EXHIBITS, PDF])],
+        "task_dep": ["report"],
+        "file_dep": [str(EXHIBITS / "manifest.json"), str(METHODS / "course_site.py")],
+        "targets": [str(PDF)],
     }
 
 
 def task_site():
-    """Build project documentation with ChartBook; no empirical results are registered yet."""
+    """Build the registered ChartBook site, with notebook and downloadable report."""
+    from gkx.course_site import build_site
+
     return {
-        "actions": ["chartbook docs build"],
-        "file_dep": ["README.md", "chartbook.toml", *map(str, Path("docs_src").rglob("*.md"))],
-        "targets": ["docs/index.html"],
-        "clean": [],
+        "actions": [(build_site, [ROOT, EXHIBITS, PDF, SITE])],
+        "task_dep": ["pdf", "audit"],
+        "file_dep": [
+            "chartbook.toml",
+            "README.md",
+            str(PDF),
+            str(EXHIBITS / "manifest.json"),
+            str(METHODS / "course_site.py"),
+            *map(str, (ROOT / "docs_src/site").rglob("*.md")),
+        ],
+        "targets": [
+            str(SITE / name)
+            for name in ("index.html", "results/index.html", "results/report.pdf")
+        ],
     }

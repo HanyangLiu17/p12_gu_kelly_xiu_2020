@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Status: initial project scaffold. Replication results are not yet available.**
+**Status: the synthetic pipeline trains all 13 models and builds the paper exhibits, validation, transaction-cost analysis, executed notebook and site. Historical estimates and consultation decisions are pending.**
 
 ## Team
 
@@ -31,12 +31,12 @@ nonlinear interactions among firm characteristics and macroeconomic conditions?
   required data sources; commit that end date after checking coverage.
 - [ ] Publish the report, cleaned-data tour notebook, and ChartBook site.
 
-The initial replication dates are March 1957 through December 2016, with
+The checklist records outstanding historical replication and submission work. The initial replication dates are March 1957 through December 2016, with
 out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods.
 
 ## Extension: Transaction costs and the economic value of machine learning
 
-**Status: team-selected proposal; instructor agreement and implementation pending.**
+**Status: team-selected proposal implemented on the synthetic panel. The proposed scope and cost scenarios await instructor confirmation.**
 
 ### Research question
 
@@ -114,6 +114,7 @@ The sample update and this extension remain separate deliverables.
 | CRSP on WRDS | Stock returns, market equity, trading characteristics | Licensed |
 | Compustat and CRSP-Compustat links on WRDS | Accounting characteristics and firm links | Licensed |
 | Amit Goyal's website | Welch-Goyal macro predictors | Public |
+| Kenneth French and FRED | RF, FF5, momentum, CPI and recession dates | Public |
 | Dacheng Xiu's supporting materials | Characteristic definitions and reference checks | Public, subject to availability |
 
 Validation will check stock-month uniqueness, link validity, availability-date
@@ -123,70 +124,88 @@ tolerances before inspecting replication results. Produce a coverage table
 and an annual coverage figure with explanatory captions.
 
 Raw licensed data, passwords, tokens, and local `.env` files must stay outside
-Git. No data access credentials are required to run the initial scaffold checks.
+Git. The synthetic end-to-end build runs without data credentials.
 
-## Setup and run
+## Run from a clean clone
 
-Use Python 3.12. From a clean clone:
-
-```bash
-git clone https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
-cd p12_gu_kelly_xiu_2020
-python -m venv .venv
-```
-
-Activate the environment:
+Use CPython 3.12 and a TeX distribution that puts `pdflatex` on PATH. These PowerShell commands use the virtual environment directly.
 
 ```powershell
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
+git clone https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
+Set-Location p12_gu_kelly_xiu_2020
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-ci.txt
+.\.venv\Scripts\python.exe -m doit
+Start-Process .\docs\results\index.html
 ```
+
+On Linux/macOS use `python3.12 -m venv .venv`, `source .venv/bin/activate`, then the same pip and doit commands with `python`. For a compact CPU install on Linux, install `torch==2.5.1` from the PyTorch CPU index before installing the requirements. The default build is offline after dependency installation. It generates 48 synthetic securities × 48 return months, trains all 13 models and scores the final 12 months. Synthetic output is explicitly labeled throughout the catalog, report and notebook. The saved checkpoint path is for trusted local runs.
+
+| Command (after activating the environment) | Result |
+| --- | --- |
+| `python -m doit tests` | Offline research and inherited helper tests |
+| `python -m doit prepare` | Seeded panel, pre-imputation counts and source SHA-256 manifest under `_data/debug/` |
+| `python -m doit train` | All annual fits, forecasts, ablations and checkpoint under `_output/debug/midway/years/2003/` |
+| `python -m doit report` | Paper, validation and proposed cost exhibits, executed data tour and portable PDF in `_output/debug/midway/exhibits/` |
+| `python -m doit pdf` | LaTeX-compiled report `_output/report.pdf` |
+| `python -m doit site` | ChartBook site `docs/index.html` and public downloads `docs/results/index.html` |
+| `python src/run_gkx.py serve` | Local experiment terminal at http://127.0.0.1:8765 with model/grid controls, logs, data coverage and artifact browser |
+
+GitHub Actions runs the synthetic pipeline on every push and PR. After merging, the main workflow deploys the synthetic site through GitHub Pages. In **Settings → Pages → Build and deployment**, select **GitHub Actions** once. The generated site is an Actions artifact. The team can publish an audited historical release separately once access and disclosures are agreed.
+
+## Historical data and computing
+
+Install `python -m pip install -r requirements.txt` for the WRDS client and team template tooling. Copy `.env.example` to `.env` if the machine needs local path overrides. The default WRDS username is `jiaruifeng`; override with `WRDS_USERNAME` or the prepare command's `--wrds-user`. Authorization and authentication occur only on an explicit real preparation. Source cache, fitted weights and licensed data belong on authorized local or shared storage outside Git. Confirm external-host data permissions with the institution and vendors before transferring licensed files.
 
 ```bash
-# macOS / Linux
-source .venv/bin/activate
+# Run ONCE on an authorized host with WRDS access, then use that snapshot for every fit.
+python src/run_gkx.py prepare --data real --wrds-user jiaruifeng --root /shared/gkx
+python src/run_gkx.py grid --data real --profile midway --models RF,NN3
+python src/run_gkx.py grid --data real --profile strict --models RF,NN3
+
+# On the Midway login node (configure your account and partition according to RCC).
+bash scripts/midway.sbatch submit real midway /shared/gkx 1987 2016
+
+# Full grid, for an approved research host. Use --device cuda with compatible PyTorch/GPU.
+python src/run_gkx.py train --data real --profile strict --root /shared/gkx
+python src/run_gkx.py report --data real --profile strict --root /shared/gkx
 ```
 
-For the initial scaffold checks:
+On an authorized machine, the full course entry also accepts `python -m doit data=real profile=midway` or `python -m doit data=real profile=strict`. It prepares the data, fits all committed years or reuses matching completed array jobs, applies validation, compiles the report and writes the historical site to `_output/real/PROFILE/site/`. For Slurm jobs launched with a separate root, point both DATA_DIR and OUTPUT_DIR at that root's _data and _output when calling doit. The default public demo remains available separately. After scope and data-release review, the audited site's directory is the Pages upload artifact for the final historical release.
 
-```bash
-python -m pip install -r requirements-ci.txt
-python -m doit
+Once the committed end year extends past 2016, the historical doit build also compiles separate original and update reports, audits both, and links both PDFs from its catalog. The initial scientific cutoff is December 2016. Commit a verified later end month in `src/settings.py` before building the update in a fresh root. Fit the contiguous annual sequence, including the prior December before an update-only report. Run `report --period original` and `report --period update` with the same data/profile/root options. Each prints the exhibit directory. Enforce the empirical thresholds with `python src/run_gkx.py audit --exhibits PATH_PRINTED_BY_REPORT`. If an observed value misses its threshold, the CSV preserves the estimate for diagnosis. Original-paper targets are evaluated only on the original 360-month period. The current release contains a runnable synthetic demonstration; historical replications, latest common month, compute agreement and instructor sign-off are pending.
+
+`train` accepts a single `--year`, several `--years`, a model subset and JSON candidate grids. `replay` uses the saved checkpoint to rebuild predictions and importance. `report` uses the saved annual CSVs to regenerate exhibits without fitting. Example: `python src/run_gkx.py report --cost-bps 0,2,5,10,30` reruns scenario arithmetic without changing the baseline fits. A custom grid, subset, seed, cost scenario or restricted year range writes into a distinct output location. The complete model set produces the manuscript layouts; a subset run emits its model summary and period scores. Real runs reread prepared Parquet snapshots, not WRDS, for annual fitting. RAM depends on the number of stock-months and the number of interaction columns; measure one late model-year before setting Slurm memory or simultaneous array tasks.
+
+## Repository map
+
+```mermaid
+flowchart TD
+    A["WRDS and public files"] --> P["Dated local panel"]
+    B["Seeded debug generator"] --> P
+    P --> F["Annual model jobs"]
+    P --> C["Coverage and source checks"]
+    F --> R["Forecasts and ablation scores"]
+    R --> T["Forecast tables and importance figures"]
+    R --> H["Portfolio weights, returns and turnover"]
+    H --> K["Portfolio exhibits and trading costs"]
+    T --> Z["Report, notebook and ChartBook"]
+    C --> Z
+    K --> Z
 ```
 
-For the full template environment, install `requirements.txt` instead. LaTeX
-reports will also require a LaTeX distribution. Copy `.env.example` to a local
-`.env` and enter your own WRDS username when developing the data pulls.
-Keep analysis dates in `src/settings.py`, not in `.env`.
+| Location | Responsibility and output |
+| --- | --- |
+| `src/settings.py`, `src/run_gkx.py`, `dodo.py` | Committed dates and cost grid; research CLI; course build entry |
+| `src/gkx/data.py`, `accounting.py`, `market_features.py`, `features.py` | Pull/cache sources, apply effective links and filing lags, build the 94 characteristics and monthly market series |
+| `src/gkx/models.py`, `training.py`, `pipeline.py` | Fit/validate each annual model, save weights and predictions, replay checks, assemble completed years |
+| `src/gkx/portfolios.py`, `tables.py`, `table_layout.py`, `figures.py` | Shared holdings and paper Tables 1/3/4/5/7/8 and Figures 4/5/9; CSV, PNG, PDF |
+| `src/gkx/costs.py`, `validation.py` | Monthly net-return arithmetic, five scenarios, break-even costs, independent benchmark and tolerance checks |
+| `reports/replication.tex`, `src/gkx/publication.py`, `course_site.py`, `chartbook.toml` | Captioned report, executed data tour, aggregate catalog, downloadable exhibits and Pages output |
+| `src/gkx/terminal.py`, `terminal.html`, `scripts/midway.sbatch` | Local experiment controls/logs and Slurm year arrays with an after-success report job |
+| `tests/` | Timing, formation universe, table/figure dimensions, turnover, cost and audit arithmetic |
 
-Available tasks:
-
-```bash
-python -m doit list
-python -m doit config
-python -m doit tests
-python -m doit site  # requires ChartBook from requirements.txt
-```
-
-Currently, the default pipeline creates local directories and runs inherited
-template helper tests. It does **not** yet download the research panel, train
-models, or reproduce the paper. Add those tasks as the project is implemented.
-The `site` task builds the current project documentation to `docs/`; GitHub
-Pages publication is a later project milestone.
-
-## Repository structure
-
-- `src/`: settings, template helpers, and data-source examples; project cleaning
-  and analysis should live in separate modules here.
-- `dodo.py`: initial PyDoit entry point.
-- `reports/`: LaTeX templates; replace example content with the project report.
-- `docs_src/` and `chartbook.toml`: ChartBook documentation and artifact registry.
-- `_data/` and `_output/`: ignored local data and generated outputs.
-- `.github/`: scaffold checks and pull request checklist.
-
-The scaffold retains optional template examples. They are not project results
-and are not part of the default pipeline. `requirements.txt` is the authoritative
-installation file for this project's pip workflow.
+The institution's licensed raw pulls, per-stock panel and checkpoints are excluded from the published site and repository. The site contains aggregate data and views. Full historical reproduction uses an authorized user's accounts and the replayable pull and training code. Per-run source hashes, last observed public months, fit candidates and timing conventions are recorded locally.
 
 ## Collaboration and submission
 

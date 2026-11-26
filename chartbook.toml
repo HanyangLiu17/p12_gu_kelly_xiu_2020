@@ -1,15 +1,206 @@
 [project]
+id = "p12_gu_kelly_xiu_2020"
 name = "Empirical Asset Pricing via Machine Learning"
-description = "FINM 32800 P12: replication, sample update, and proposed data-availability stress tests. Initial scaffold; results pending."
+description = "P12 replication, sample update and transaction-cost sensitivity. Default build uses seeded synthetic data."
 maintainer = "Henry Liu"
 contributors = ["Ivonne Li", "Sally Cheng", "Henry Liu", "Jiarui Feng"]
 os_compatibility = ["Windows", "Linux", "macOS"]
-requires_chartbook = ">=0.4.0"
+requires_chartbook = "==0.5.1"
+repo_url = "https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020"
 
 [scripts]
 build = "doit"
 
-# Register project notebooks, dataframes, and charts when their build tasks exist.
-[notebooks]
-[dataframes]
-[charts]
+[dataframes.table_01]
+name = "Table 1 · Individual-stock forecasting"
+path = "./_output/debug/midway/exhibits/table_01.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts"]
+docs = "Default site: synthetic demonstration. Production lineage: Pooled out-of-sample R-squared, in percent, for three size universes."
+
+[dataframes.table_03]
+name = "Table 3 · Forecast comparison"
+path = "./_output/debug/midway/exhibits/table_03.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts"]
+docs = "Default site: synthetic demonstration. Production lineage: Paired Diebold-Mariano statistics from monthly cross-sectional loss differences."
+
+[dataframes.figure_04]
+name = "Figure 4 · Importance by model"
+path = "./_output/debug/midway/exhibits/figure_04.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts", "training-window ablation scores"]
+docs = "Default site: synthetic demonstration. Production lineage: Training-sample loss reductions, annual averages and within-model shares."
+
+[charts.figure_04]
+name = "Figure 4 · Importance by model"
+path = "./_output/debug/midway/exhibits/chart_views/figure_04.html"
+dataframe = "figure_04"
+units = "Within-model share"
+frequency = "Evaluation-period aggregate"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "Training-sample loss reductions, annual averages and within-model shares."
+
+[dataframes.figure_05]
+name = "Figure 5 · Characteristic importance"
+path = "./_output/debug/midway/exhibits/figure_05.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts", "training-window ablation ranks"]
+docs = "Default site: synthetic demonstration. Production lineage: Average training-year ranks of 94 characteristics and the two-digit SIC block."
+
+[charts.figure_05]
+name = "Figure 5 · Characteristic importance"
+path = "./_output/debug/midway/exhibits/chart_views/figure_05.html"
+dataframe = "figure_05"
+units = "Average rank"
+frequency = "Evaluation-period aggregate"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "Average training-year ranks of 94 characteristics and the two-digit SIC block."
+
+[dataframes.table_04]
+name = "Table 4 · Macroeconomic predictors"
+path = "./_output/debug/midway/exhibits/table_04.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts", "macro interaction ablations"]
+docs = "Default site: synthetic demonstration. Production lineage: Relative contributions within the eight macro-interaction blocks, in percent."
+
+[dataframes.table_05]
+name = "Table 5 · Benchmark portfolios"
+path = "./_output/debug/midway/exhibits/table_05.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts", "CRSP dated S&P 500 membership", "NYSE size and characteristic breakpoints", "individually weighted component returns"]
+docs = "Default site: synthetic demonstration. Production lineage: Portfolio-level predictive R-squared, in percent, for 30 predefined portfolios."
+
+[dataframes.table_07]
+name = "Table 7 · Forecast-sorted portfolios"
+path = "./_output/debug/midway/exhibits/table_07.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights"]
+docs = "Default site: synthetic demonstration. Production lineage: Predicted and realized value-weighted decile returns, volatility and annualized Sharpe ratios."
+
+[dataframes.table_08]
+name = "Table 8 · Long-short performance"
+path = "./_output/debug/midway/exhibits/table_08.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights", "Kenneth French five factors and momentum"]
+docs = "Default site: synthetic demonstration. Production lineage: Drawdown, turnover, return and six-factor risk statistics under two weighting schemes."
+
+[dataframes.figure_09]
+name = "Figure 9 · Cumulative returns"
+path = "./_output/debug/midway/exhibits/figure_09.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights", "Goyal crsp_spvw and French RF", "FRED USREC"]
+docs = "Default site: synthetic demonstration. Production lineage: Value-weighted upper and lower decile paths, S&P 500 excess return and recession dates."
+
+[charts.figure_09]
+name = "Figure 9 · Cumulative returns"
+path = "./_output/debug/midway/exhibits/chart_views/figure_09.html"
+dataframe = "figure_09"
+units = "Cumulative log excess return"
+frequency = "Monthly"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "Value-weighted upper and lower decile paths, S&P 500 excess return and recession dates."
+
+[dataframes.cost_summary]
+name = "Extension table — Net returns and break-even costs"
+path = "./_output/debug/midway/exhibits/cost_summary.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights", "team transaction-cost scenarios"]
+docs = "Default site: synthetic demonstration. Production lineage: Monthly gross and net means, annualized Sharpe ratios, peak-to-trough drawdown, dollar turnover and break-even cost on common months."
+
+[dataframes.cost_complexity]
+name = "Extension figure — Model families and trading"
+path = "./_output/debug/midway/exhibits/cost_complexity.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights", "team transaction-cost scenarios"]
+docs = "Default site: synthetic demonstration. Production lineage: Average monthly gross return against purchases plus sales; neural-network labels give hidden-layer count."
+
+[charts.cost_complexity]
+name = "Extension figure — Model families and trading"
+path = "./_output/debug/midway/exhibits/chart_views/cost_complexity.html"
+dataframe = "cost_complexity"
+units = "Percent per month"
+frequency = "Evaluation-period aggregate"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "Average monthly gross return against purchases plus sales; neural-network labels give hidden-layer count."
+
+[dataframes.cost_sensitivity]
+name = "Extension figure — Cost sensitivity"
+path = "./_output/debug/midway/exhibits/cost_sensitivity.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights", "team transaction-cost scenarios"]
+docs = "Default site: synthetic demonstration. Production lineage: Monthly mean return after deducting proportional costs from the same portfolio weights for each cost scenario."
+
+[charts.cost_sensitivity]
+name = "Extension figure — Cost sensitivity"
+path = "./_output/debug/midway/exhibits/chart_views/cost_sensitivity.html"
+dataframe = "cost_sensitivity"
+units = "Percent per month"
+frequency = "Evaluation-period aggregate"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "Monthly mean return after deducting proportional costs from the same portfolio weights for each cost scenario."
+
+[dataframes.cost_paths]
+name = "Extension figure — Cumulative net wealth"
+path = "./_output/debug/midway/exhibits/cost_paths.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights", "team transaction-cost scenarios"]
+docs = "Default site: synthetic demonstration. Production lineage: NN3 portfolio wealth at each cost; the accompanying CSV contains every Table 8 strategy under both weighting schemes."
+
+[charts.cost_paths]
+name = "Extension figure — Cumulative net wealth"
+path = "./_output/debug/midway/exhibits/chart_views/cost_paths.html"
+dataframe = "cost_paths"
+units = "Dollars per initial dollar"
+frequency = "Monthly"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "NN3 portfolio wealth at each cost; the accompanying CSV contains every Table 8 strategy under both weighting schemes."
+
+[dataframes.table_coverage]
+name = "Coverage by decade"
+path = "./_output/debug/midway/exhibits/table_coverage.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors"]
+docs = "Default site: synthetic demonstration. Production lineage: Eligible stock-months, unique stocks and observed shares before imputation."
+
+[dataframes.figure_coverage]
+name = "Coverage by year"
+path = "./_output/debug/midway/exhibits/figure_coverage.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors"]
+docs = "Default site: synthetic demonstration. Production lineage: Observed stock-month shares for each of 94 characteristics by formation year."
+
+[charts.figure_coverage]
+name = "Coverage by year"
+path = "./_output/debug/midway/exhibits/chart_views/figure_coverage.html"
+dataframe = "figure_coverage"
+units = "Share observed"
+frequency = "Annual"
+observation_period = "Synthetic return year 2003; see run manifest for historical runs."
+docs = "Observed stock-month shares for each of 94 characteristics by formation year."
+
+[dataframes.validation]
+name = "Validation checks"
+path = "./_output/debug/midway/exhibits/validation.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Original GKX Tables 5 and 8", "independent S&P 500 series", "source coverage counts"]
+docs = "Default site uses synthetic data. Validation checks. See the CSV headers for units and scope."
+
+[dataframes.forecast_periods]
+name = "Forecast evaluation by period"
+path = "./_output/debug/midway/exhibits/forecast_periods.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "CRSP CIZ monthly and daily securities", "Compustat annual and quarterly statements and effective-dated CCM links", "Welch-Goyal predictors", "annual OOS forecasts"]
+docs = "Default site uses synthetic data. Forecast evaluation by period. See the CSV headers for units and scope."
+
+[dataframes.cost_monthly]
+name = "Monthly gross and net returns"
+path = "./_output/debug/midway/exhibits/cost_monthly.csv"
+format = "csv"
+sources = ["Seeded synthetic panel for the public demo (historical source lineage follows)", "Prediction-sorted CRSP portfolios", "lagged market equity", "gross holding returns and drifted weights"]
+docs = "Default site uses synthetic data. Monthly gross and net returns. See the CSV headers for units and scope."
+
+[notebooks.data_tour]
+name = "Cleaned data and forecast evaluation"
+description = "Recompute pre-imputation coverage, pooled predictive accuracy and an NN4 portfolio month."
+path = "./_output/debug/midway/exhibits/data_tour.ipynb"

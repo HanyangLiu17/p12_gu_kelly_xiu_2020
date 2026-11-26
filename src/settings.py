@@ -148,9 +148,15 @@ else:
     defaults["STATA_EXE"] = get_stata_exe()
 
 ## Dates
-defaults["START_DATE"] = datetime.strptime("1957-03-01", "%Y-%m-%d")
-defaults["END_DATE"] = datetime.strptime("2016-12-31", "%Y-%m-%d")
+START_DATE = datetime.strptime("1957-03-01", "%Y-%m-%d")
+END_DATE = datetime.strptime("2016-12-31", "%Y-%m-%d")
 
+
+# Change END_DATE in Git after confirming coverage of every source for the update.
+FIRST_OOS_YEAR = 1987
+ORIGINAL_END_YEAR = 2016
+COST_GRID_BPS = (0, 5, 10, 25, 50)
+defaults.update(START_DATE=START_DATE, END_DATE=END_DATE, WRDS_USERNAME="jiaruifeng")
 
 ## File paths
 def if_relative_make_abs(path):
@@ -247,6 +253,14 @@ def config(
             f"  3. .env file: {var_name}=value\n"
             f"Original error: {e}"
         ) from e
+
+
+def run_dirs(root=None):
+    """Resolve the independent data/output locations, or one isolated experiment."""
+    if root is None:
+        return config("DATA_DIR"), config("OUTPUT_DIR")
+    parent = Path(root).expanduser().resolve()
+    return parent / "_data", parent / "_output"
 
 
 def create_directories():
