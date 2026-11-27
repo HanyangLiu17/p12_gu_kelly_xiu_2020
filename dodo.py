@@ -54,7 +54,13 @@ def task_prepare():
     return {
         "actions": [[*CLI, "prepare", *OPTIONS]],
         "task_dep": ["config"],
-        "file_dep": [SETTINGS, *[str(METHODS / f"{s}.py") for s in sources]],
+        "file_dep": [
+            SETTINGS,
+            str(SRC / "run_gkx.py"),
+            str(METHODS / "__main__.py"),
+            str(METHODS / "pipeline/__init__.py"),
+            *[str(METHODS / f"{s}.py") for s in sources],
+        ],
         "targets": [
             str(SNAP / n)
             for n in ("manifest.json", "panel.parquet", "monthly.parquet", "coverage.parquet")
@@ -78,7 +84,11 @@ def task_train():
         "file_dep": [
             str(SNAP / "manifest.json"),
             SETTINGS,
-            *[str(METHODS / f"{s}.py") for s in ("models", "training", "pipeline")],
+            *[
+                str(METHODS / name)
+                for name in ("models.py", "training.py", "pipeline/__init__.py",
+                             "pipeline/annual.py", "pipeline/artifacts.py")
+            ],
         ],
         "targets": [
             *[str(RUN / "years" / str(year) / "complete.json") for year in YEARS],
@@ -90,7 +100,7 @@ def task_train():
 def task_report():
     """Score the annual forecasts and produce paper, validation and extension exhibits."""
     from gkx.publication import EXHIBITS as paper_and_extension
-    from gkx.course_site import publish_period
+    from gkx.publication.site import publish_period
 
     filenames = [
         "manifest.json",
@@ -119,7 +129,7 @@ def task_report():
             SETTINGS,
             "reports/replication.tex",
             "chartbook.toml",
-            *map(str, sorted(METHODS.glob("*.py"))),
+            *map(str, sorted(METHODS.rglob("*.py"))),
         ],
         "targets": [
             *[str(EXHIBITS / f) for f in filenames],
@@ -147,19 +157,19 @@ def task_audit():
 
 def task_pdf():
     """Compile the group's LaTeX report from generated estimates and individual exhibits."""
-    from gkx.course_site import compile_pdf
+    from gkx.publication.site import compile_pdf
 
     return {
         "actions": [(compile_pdf, [EXHIBITS, PDF])],
         "task_dep": ["report"],
-        "file_dep": [str(EXHIBITS / "manifest.json"), str(METHODS / "course_site.py")],
+        "file_dep": [str(EXHIBITS / "manifest.json"), str(METHODS / "publication/site.py")],
         "targets": [str(PDF)],
     }
 
 
 def task_site():
     """Build the registered ChartBook site, with notebook and downloadable report."""
-    from gkx.course_site import build_site
+    from gkx.publication.site import build_site
 
     return {
         "actions": [(build_site, [ROOT, EXHIBITS, PDF, SITE])],
@@ -169,7 +179,7 @@ def task_site():
             "README.md",
             str(PDF),
             str(EXHIBITS / "manifest.json"),
-            str(METHODS / "course_site.py"),
+            str(METHODS / "publication/site.py"),
             *map(str, (ROOT / "docs_src/site").rglob("*.md")),
         ],
         "targets": [

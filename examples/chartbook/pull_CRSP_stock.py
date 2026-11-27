@@ -30,7 +30,7 @@ import wrds
 from dateutil.relativedelta import relativedelta
 from pandas.tseries.offsets import MonthEnd
 
-from settings import config
+from course_config import config
 
 DATA_DIR = Path(config("DATA_DIR"))
 WRDS_USERNAME = config("WRDS_USERNAME")

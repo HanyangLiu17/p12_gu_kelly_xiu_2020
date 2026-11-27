@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from settings import config
+from course_config import config
 
 DATA_DIR = config("DATA_DIR")
 START_DATE = config("START_DATE")

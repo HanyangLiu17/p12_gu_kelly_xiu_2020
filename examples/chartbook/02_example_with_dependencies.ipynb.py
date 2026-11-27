@@ -29,7 +29,7 @@ from pathlib import Path
 
 from matplotlib import pyplot as plt
 
-from settings import config
+from course_config import config
 
 OUTPUT_DIR = Path(config("OUTPUT_DIR"))
 

@@ -51,9 +51,9 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
-# The FRED network example is retained in src/ and can be invoked explicitly.
-testpaths = ["tests", "src/test_misc_tools.py"]
+pythonpath = ["src", "examples/chartbook"]
+# The FRED network example is retained in examples/chartbook/ and can be invoked explicitly.
+testpaths = ["tests", "examples/chartbook/test_misc_tools.py"]
 filterwarnings = ["ignore::Warning"]
 
 [tool.ruff]

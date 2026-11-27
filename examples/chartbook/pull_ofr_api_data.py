@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from settings import config
+from course_config import config
 
 
 def pull_series_from_ofr_api(mnemonic=None):

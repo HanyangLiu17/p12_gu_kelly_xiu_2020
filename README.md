@@ -4,6 +4,10 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 **Status: the synthetic pipeline trains all 13 models and builds the paper exhibits, validation, transaction-cost analysis, executed notebook and site. Historical estimates and consultation decisions are pending.**
 
+## Read the repository
+
+Open `ARCHITECTURE.md` in the project root for the illustrated Chinese source guide. It follows one forecast from raw data to the paper exhibits, without installing Python.
+
 ## Team
 
 | Member | GitHub |
@@ -196,14 +200,14 @@ flowchart TD
 
 | Location | Responsibility and output |
 | --- | --- |
-| `src/settings.py`, `src/run_gkx.py`, `dodo.py` | Committed dates and cost grid; research CLI; course build entry |
-| `src/gkx/data.py`, `accounting.py`, `market_features.py`, `features.py` | Pull/cache sources, apply effective links and filing lags, build the 94 characteristics and monthly market series |
-| `src/gkx/models.py`, `training.py`, `pipeline.py` | Fit/validate each annual model, save weights and predictions, replay checks, assemble completed years |
-| `src/gkx/portfolios.py`, `tables.py`, `table_layout.py`, `figures.py` | Shared holdings and paper Tables 1/3/4/5/7/8 and Figures 4/5/9; CSV, PNG, PDF |
-| `src/gkx/costs.py`, `validation.py` | Monthly net-return arithmetic, five scenarios, break-even costs, independent benchmark and tolerance checks |
-| `reports/replication.tex`, `src/gkx/publication.py`, `course_site.py`, `chartbook.toml` | Captioned report, executed data tour, aggregate catalog, downloadable exhibits and Pages output |
-| `src/gkx/terminal.py`, `terminal.html`, `scripts/midway.sbatch` | Local experiment controls/logs and Slurm year arrays with an after-success report job |
-| `tests/` | Timing, formation universe, table/figure dimensions, turnover, cost and audit arithmetic |
+| `dodo.py`, `src/settings.py`, `src/run_gkx.py` | Course build, committed configuration and research CLI |
+| `src/gkx/{data,accounting,market_features,features}.py` | Sources, reporting lags, characteristics and immutable data snapshots |
+| `src/gkx/{models,training}.py`, `src/gkx/pipeline/` | Estimators, annual selection, cached outputs, replay and report orchestration |
+| `src/gkx/portfolios.py`, `src/gkx/costs.py`, `src/gkx/validation.py` | Shared portfolios, trading-cost scenarios and audit checks |
+| `src/gkx/tables/`, `src/gkx/figures/` | Table statistics and layouts, variable importance, portfolio paths and coverage |
+| `src/gkx/publication/`, `reports/replication.tex`, `chartbook.toml` | Manuscript, executed notebook and published ChartBook catalog |
+| `src/gkx/terminal/`, `scripts/midway.sbatch` | Local experiment browser and Slurm job arrays |
+| `tests/`, `examples/chartbook/` | Project regression checks and original scaffold examples; the template helper test also runs by default |
 
 The institution's licensed raw pulls, per-stock panel and checkpoints are excluded from the published site and repository. The site contains aggregate data and views. Full historical reproduction uses an authorized user's accounts and the replayable pull and training code. Per-run source hashes, last observed public months, fit candidates and timing conventions are recorded locally.
 
@@ -221,7 +225,7 @@ The final project must run from a clean clone following this README alone.
 Generated with `cruft create` from
 [cookiecutter_chartbook](https://github.com/backofficedev/cookiecutter_chartbook).
 The template commit and rendering context are recorded in `.cruft.json`.
-Post-generation cleanup hooks were disabled to preserve optional template files.
+Optional scaffold scripts are grouped under `examples/chartbook/`. The P12 build reads its own modules under `src/gkx/`.
 
 ## Reference and course requirements
 

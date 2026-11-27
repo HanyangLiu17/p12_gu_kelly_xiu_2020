@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .portfolios import MODELS, PORTFOLIOS, fixed_portfolio_returns
-from .table_layout import render_table
+from ..portfolios import MODELS, PORTFOLIOS, fixed_portfolio_returns
+from .layout import render_table
 
 
 MACRO = ("dp", "ep", "bm", "ntis", "tbl", "tms", "dfy", "svar")

@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 import pull_fred
-from settings import config
+from course_config import config
 
 DATA_DIR = config("DATA_DIR")
 

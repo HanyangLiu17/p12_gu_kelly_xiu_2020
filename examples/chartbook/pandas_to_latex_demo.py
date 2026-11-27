@@ -24,7 +24,7 @@ np.random.seed(100)
 
 from pathlib import Path
 
-from settings import config
+from course_config import config
 
 DATA_DIR = Path(config("DATA_DIR"))
 OUTPUT_DIR = Path(config("OUTPUT_DIR"))

@@ -1,4 +1,4 @@
-from settings import config
+from course_config import config
 
 OUTPUT_DIR = config("OUTPUT_DIR")
 DATA_DIR = config("DATA_DIR")

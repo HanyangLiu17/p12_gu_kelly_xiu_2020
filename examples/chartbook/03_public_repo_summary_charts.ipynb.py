@@ -26,7 +26,7 @@ import pandas as pd
 from matplotlib import pyplot as plt
 
 import pull_public_repo_data
-from settings import config
+from course_config import config
 
 OUTPUT_DIR = Path(config("OUTPUT_DIR"))
 DATA_DIR = Path(config("DATA_DIR"))

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pandas_datareader.data as web
 
-from settings import config
+from course_config import config
 
 DATA_DIR = Path(config("DATA_DIR"))
 START_DATE = config("START_DATE")
