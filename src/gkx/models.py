@@ -460,7 +460,7 @@ def fit_best(name, xt, yt, xv, yv, candidates, three, profile, debug, seed, devi
                     n_estimators=p["trees"],
                     max_depth=p["depth"],
                     max_features=min(p["features"], xt.shape[1]),
-                    n_jobs=1,
+                    n_jobs=-1,
                     random_state=seed,
                 ).fit(xt, yt)
             else:
