@@ -170,10 +170,30 @@ python src/run_gkx.py grid --data real --profile strict --models RF,NN3
 # On the Midway login node (configure your account and partition according to RCC).
 bash scripts/midway.sbatch submit real midway /shared/gkx 1987 2016
 
+# List missing tasks for a year, inspect the saved RF years, or report one ready year.
+python src/run_gkx.py plan --data real --profile midway --root /shared/gkx --year 1990
+python src/run_gkx.py status --data real --profile midway --root /shared/gkx --models RF
+python src/run_gkx.py report --from-models --data real --profile midway --root /shared/gkx --year 1990
+
 # Full grid, for an approved research host. Use --device cuda with compatible PyTorch/GPU.
 python src/run_gkx.py train --data real --profile strict --root /shared/gkx
 python src/run_gkx.py report --data real --profile strict --root /shared/gkx
 ```
+
+Each Slurm array element trains one model for one forecast year. The submitter writes a
+new two-column manifest under `ROOT/slurm/`. Array index zero uses its first row.
+`GKX_PARALLEL` sets the maximum number of simultaneous fits (default 4).
+After a failed array finishes, repeat the same submit command with the same root, data,
+profile and years. It schedules the missing pairs and attaches a new report to that
+array. With all fits present it submits only the report for real data. For a submission
+limit smaller than the full 390 elements, submit shorter year ranges as slots become
+available. A final submission over 1987–2016 checks all years and builds the pooled report.
+
+Each completed fit is published at `spec-*/years/YEAR/MODEL/` under the profile's
+output directory. The enclosing year has the single-model completion marker. The report
+checks signatures and artifacts, then assembles the standard `years/YEAR/` directories
+under a lock. It reuses completed annual runs with a matching signature. Published
+files use hard links when supported and copies otherwise.
 
 On an authorized machine, the full course entry also accepts `python -m doit data=real profile=midway` or `python -m doit data=real profile=strict`. It prepares the data, fits all committed years or reuses matching completed array jobs, applies validation, compiles the report and writes the historical site to `_output/real/PROFILE/site/`. For Slurm jobs launched with a separate root, point both DATA_DIR and OUTPUT_DIR at that root's _data and _output when calling doit. The default public demo remains available separately. After scope and data-release review, the audited site's directory is the Pages upload artifact for the final historical release.
 

@@ -14,7 +14,15 @@ from ..data import snapshot_path
 from ..models import check_candidates, model_grid, MODEL_NAMES
 from .annual import run_annual_jobs
 from .artifacts import _digest, _read
+from .model_tasks import assemble_years, missing_tasks
 from .report import build_report
+
+
+def _experiment_path(args, names, custom):
+    path = run_dirs(args.root)[1] / args.data / args.profile
+    if names != MODEL_NAMES or custom or args.seed != 32800:
+        path /= "spec-" + _digest([names, custom, args.seed])[:12]
+    return path
 
 
 def _experiment(args):
@@ -29,10 +37,15 @@ def _experiment(args):
         raise ValueError("Grid keys must be selected model names")
     for name, candidates in custom.items():
         check_candidates(name, candidates)
-    path = run_dirs(args.root)[1] / args.data / args.profile
-    if names != MODEL_NAMES or custom or args.seed != 32800:
-        path /= "spec-" + _digest([names, custom, args.seed])[:12]
-    return names, custom, path
+    return names, custom, _experiment_path(args, names, custom)
+
+
+def _requested_years(args):
+    if args.year is not None:
+        return [args.year]
+    if args.years is not None:
+        return sorted({int(y.strip()) for y in args.years.split(",")})
+    return None
 
 
 def _years(args, panel):
@@ -46,15 +59,7 @@ def _years(args, panel):
         allowed = [
             y for y in allowed if (y <= ORIGINAL_END_YEAR) == (args.period == "original")
         ]
-    selected = (
-        (
-            [args.year]
-            if args.year
-            else sorted(set(int(y.strip()) for y in args.years.split(",")))
-        )
-        if (args.year or args.years)
-        else allowed
-    )
+    selected = _requested_years(args) or allowed
     if not selected or set(selected) - set(allowed):
         raise ValueError(f"OOS year selection unavailable. Eligible years: {allowed}")
     if args.data == "real":
@@ -96,10 +101,31 @@ def _signature(snapshot, names, args, custom):
     )
 
 
+def _model_sources(meta, names, args, custom):
+    sources = {}
+    for name in names:
+        grid = {name: custom[name]} if name in custom else {}
+        sources[name] = (
+            _experiment_path(args, (name,), grid),
+            _signature(meta, (name,), args, grid),
+        )
+    return sources
+
+
 def execute(args):
     names, custom, path = _experiment(args)
     data_dir, _ = run_dirs(args.root)
     snap = snapshot_path(data_dir, args.data == "debug", args.seed)
+    if args.action == "plan":
+        years = _requested_years(args)
+        if args.data == "debug" and not (snap / "manifest.json").is_file():
+            return [(year, name) for year in years for name in names]
+        if not (snap / "manifest.json").is_file():
+            raise FileNotFoundError(f"{snap}: use prepare first")
+        meta = _read(snap / "manifest.json")
+        sources = _model_sources(meta, names, args, custom)
+        sig = _signature(meta, names, args, custom)
+        return list(missing_tasks(years, path, sig, sources))
     if args.action == "grid":
         return {
             name: custom.get(name, model_grid(name, args.profile, args.data == "debug"))
@@ -149,6 +175,16 @@ def execute(args):
         if args.action in ("train", "run", "replay"):
             run_annual_jobs(panel, yrs, path, sig, names, args, custom)
         if args.action in ("run", "report"):
+            if getattr(args, "from_models", False):
+                sources = _model_sources(meta, names, args, custom)
+                to_assemble = yrs
+                # A subperiod can use the previous December's portfolio for turnover.
+                prior = yrs[0] - 1
+                if names == MODEL_NAMES and not any(
+                    missing_tasks([prior], path, sig, sources)
+                ):
+                    to_assemble = [prior, *yrs]
+                assemble_years(to_assemble, path, sig, sources)
             return {
                 "exhibits": str(
                     build_report(panel, yrs, path, sig, names, args, snap, complete_period)

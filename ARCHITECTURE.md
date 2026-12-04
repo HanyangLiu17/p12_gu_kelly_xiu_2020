@@ -104,7 +104,7 @@ flowchart TD
 
 | 想理解或调整 | 文件 | 作用和边界 |
 | --- | --- | --- |
-| Slurm 与本地调用的关系 | [scripts/midway.sbatch](scripts/midway.sbatch) | 数组下标映射成一个预测年，子作业复用同一 CLI。成功完成训练数组后触发报告；真实训练读取预先准备的快照。 |
+| Slurm 与本地调用的关系 | [scripts/midway.sbatch](scripts/midway.sbatch)、[model_tasks.py](src/gkx/pipeline/model_tasks.py) | 数组下标对应本次清单中的一行预测年和模型。各任务独立读取快照并保存结果。重提时只调度缺项。报告在汇齐匹配的模型结果后发布年度目录与展品。 |
 | 已有权重和断点 | [pipeline/artifacts.py](src/gkx/pipeline/artifacts.py)、[pipeline/annual.py](src/gkx/pipeline/annual.py) | 临时目录、原子替换和年度锁保护写入；`replay` 从已匹配的 checkpoint 重新计算预测及消融，`report` 从年度 CSV 直接汇总。六个参与指纹计算的科学模块沿用原路径和源内容。 |
 | 浏览器实验终端 | [terminal/__init__.py](src/gkx/terminal/__init__.py)、[terminal/jobs.py](src/gkx/terminal/jobs.py)、[terminal/index.html](src/gkx/terminal/index.html) | `serve` 提供本机 HTTP 接口。页面提交参数，后端启动同一研究 CLI、记录状态，并从允许的目录展示文件。这与正在阅读的静态源码指南是两个入口。 |
 | 课程报告、数据导览和网站 | [publication/manuscript.py](src/gkx/publication/manuscript.py)、[publication/notebook.py](src/gkx/publication/notebook.py)、[publication/site.py](src/gkx/publication/site.py) | 分别填充 [LaTeX 模板](reports/replication.tex)、生成带计算输出的 Notebook、根据 [ChartBook 清单](chartbook.toml) 组装网站。[CI 配置](.github/workflows/python_tests.yml) 使用默认 PyDoit 入口。 |

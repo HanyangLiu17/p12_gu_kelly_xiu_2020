@@ -15,18 +15,48 @@ LOG = logging.getLogger(__name__)
 
 def model_directories(directory, names, require_checkpoint=True):
     files = sorted(directory.glob("*/fit.json"))
-    if len(files) != len(names):
-        raise ValueError(
-            f"{directory}: expected {len(names)} fitted models; found {len(files)}"
-        )
+    found = [file.parent.name for file in files]
+    if set(found) != set(names):
+        raise ValueError(f"{directory}: expected fitted models {names}, found {found}")
     required = ["predictions.csv", "importance.csv"]
     if require_checkpoint:
         required.append("checkpoint.pkl")
     for file in files:
+        meta = _read(file)
+        if not isinstance(meta, dict) or (
+            meta.get("year"), meta.get("model")
+        ) != (int(directory.name), file.parent.name):
+            raise ValueError(f"Wrong year/model in {file}")
         for item in required:
-            if not (file.parent / item).is_file():
-                raise FileNotFoundError(file.parent / item)
+            artifact = file.parent / item
+            if not artifact.is_file():
+                raise FileNotFoundError(artifact)
+            if artifact.stat().st_size == 0:
+                raise ValueError(f"Empty artifact: {artifact}")
     return [f.parent for f in files]
+
+
+def _matches_year(directory, names, signature):
+    try:
+        marker = _read(directory / "complete.json")
+    except (FileNotFoundError, ValueError):
+        return False
+    return (
+        isinstance(marker, dict)
+        and marker.get("year") == int(directory.name)
+        and marker.get("models") == list(names)
+        and marker.get("signature") == signature
+    )
+
+
+def completed_year(directory, names, signature):
+    if not _matches_year(directory, names, signature):
+        return False
+    try:
+        model_directories(directory, names)
+    except (FileNotFoundError, ValueError):
+        return False
+    return True
 
 
 def run_annual_jobs(panel, yrs, path, sig, names, args, custom):
@@ -37,20 +67,15 @@ def run_annual_jobs(panel, yrs, path, sig, names, args, custom):
     for year in yrs:
         final = fitroot / str(year)
         with FileLock(str(fitroot / f"{year}.lock"), timeout=5):
-            marker = final / "complete.json"
-            matches = marker.is_file() and _read(marker)["signature"] == sig
-            if args.action == "replay" and not matches:
-                raise ValueError(
-                    f"{year}: checkpoint and source snapshot must match the selected experiment"
-                )
-            if matches and args.action != "replay":
-                try:
-                    model_directories(final, names)
-                except (FileNotFoundError, ValueError) as exc:
-                    LOG.warning("Rebuild incomplete artifacts for %s: %s", year, exc)
-                else:
-                    LOG.info("Reuse completed year %s", year)
-                    continue
+            if args.action == "replay":
+                if not _matches_year(final, names, sig):
+                    raise ValueError(
+                        f"{year}: checkpoint and source snapshot must match "
+                        "the selected experiment"
+                    )
+            elif completed_year(final, names, sig):
+                LOG.info("Reuse completed year %s", year)
+                continue
             LOG.info(
                 "%s %s in %s",
                 "Replay" if args.action == "replay" else "Train",

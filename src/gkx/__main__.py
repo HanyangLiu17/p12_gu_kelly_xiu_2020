@@ -21,6 +21,7 @@ def command_line():
         "run": "prepare, train and produce exhibits",
         "prepare": "build a local data snapshot",
         "train": "fit annual models and write checkpoints",
+        "plan": "list missing year/model tasks as tab-separated rows",
         "replay": "recompute predictions and importance from checkpoints",
         "report": "render exhibits from completed annual statistics",
         "status": "inspect the data and experiment directories",
@@ -53,10 +54,16 @@ def command_line():
                 default=",".join(map(str, COST_GRID_BPS)),
                 help="comma-separated costs per dollar traded, including zero",
             )
-        if name in ("run", "train", "replay", "report"):
-            group = a.add_mutually_exclusive_group()
+        if name == "report":
+            a.add_argument(
+                "--from-models", action="store_true",
+                help="assemble verified single-model fits before reporting",
+            )
+        if name in ("run", "train", "replay", "report", "plan"):
+            group = a.add_mutually_exclusive_group(required=name == "plan")
             group.add_argument("--year", type=int, help="one OOS return year")
             group.add_argument("--years", help="comma-separated OOS return years")
+        if name in ("run", "train", "replay", "report"):
             a.add_argument(
                 "--period",
                 choices=("all", "original", "update"),
@@ -87,7 +94,10 @@ def main():
     from .pipeline import execute
 
     result = execute(args)
-    if result is not None:
+    if args.action == "plan":
+        for year, model in result:
+            print(year, model, sep="\t")
+    elif result is not None:
         print(json.dumps(result, indent=2, ensure_ascii=False, default=str), flush=True)
 
 
