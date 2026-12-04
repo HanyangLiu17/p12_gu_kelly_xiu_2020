@@ -281,7 +281,7 @@ def _earnings_events(quarter, links, daily, calendar):
     return pd.DataFrame(rows, columns=["permno", "gvkey", "q_end", "event_known", "ear", "aeavol"])
 
 
-def _accounts(cache, inputs, first, last):
+def _accounts(cache, inputs, first, last, *, audit_path=None):
     from .accounting import ANNUAL_FIELDS, QUARTERLY_FIELDS, annual_features, quarterly_features
 
     def get_records(table, fields, begin):
@@ -298,7 +298,7 @@ def _accounts(cache, inputs, first, last):
     quarter = get_records("fundq", QUARTERLY_FIELDS, first.year - 6)
     quarter.rdq = pd.to_datetime(quarter.rdq)
     a = annual_features(annual, _cpi(inputs))
-    q = quarterly_features(quarter, annual)
+    q = quarterly_features(quarter, annual, audit_path=audit_path)
     a["a_end"] = a.datadate
     a["account_gvkey"] = a.gvkey
     q["q_end"] = q.datadate
@@ -342,7 +342,7 @@ def _index_history(cache, start, end, trading_days):
     )
 
 
-def _real_batches(cache, inputs, first, last, monthly):
+def _real_batches(cache, inputs, first, last, monthly, *, audit_path=None):
     from .accounting import finish_peer_features
     from .market_features import market_features
 
@@ -357,7 +357,7 @@ def _real_batches(cache, inputs, first, last, monthly):
                 f"Missing public inputs at {errors[errors].index[0]}; choose a covered end date "
                 "or supply the audited extended monthly.parquet."
             )
-    annual, quarterly = _accounts(cache, inputs, first, last)
+    annual, quarterly = _accounts(cache, inputs, first, last, audit_path=audit_path)
     market_path = inputs / "market_daily.parquet"
     supplied_market = pd.read_parquet(market_path) if market_path.is_file() else None
     if supplied_market is not None:
@@ -509,9 +509,11 @@ def prepare_data(data_dir, debug=True, username="jiaruifeng", seed=32800, *, inp
         if not explicit_inputs:
             previous.pop("inputs", None)
             current.pop("inputs", None)
-        if previous == current and all(
-            (directory / f"{n}.parquet").is_file() for n in ("panel", "monthly", "coverage")
-        ):
+        required = ["panel.parquet", "monthly.parquet", "coverage.parquet"]
+        if not debug:
+            required.append("fundq_calendar_audit.csv")
+        complete = all((directory / name).is_file() for name in required)
+        if previous == current and complete:
             return directory
         raise FileExistsError(
             f"An existing snapshot in {directory} uses another configuration. "
@@ -533,7 +535,10 @@ def prepare_data(data_dir, debug=True, username="jiaruifeng", seed=32800, *, inp
             inputs.mkdir(parents=True, exist_ok=True)
             monthly = _public_series(inputs)
             raw_cache = _RawCache(inputs / "wrds", username)
-            batches = _real_batches(raw_cache, inputs, first, last, monthly)
+            batches = _real_batches(
+                raw_cache, inputs, first, last, monthly,
+                audit_path=stage / "fundq_calendar_audit.csv",
+            )
         covs, unique_by_decade = [], {}
         writer = None
         count = 0
@@ -606,7 +611,10 @@ def prepare_data(data_dir, debug=True, username="jiaruifeng", seed=32800, *, inp
             },
             "source_files_sha256": sources,
             "WRDS_partitions": {} if debug else {p.name: sig for p, sig in raw_cache.files.items()},
-            "sha256": {p.name: _digest(p) for p in sorted(stage.glob("*.parquet"))},
+            "sha256": {
+                p.name: _digest(p) for p in sorted(stage.iterdir())
+                if p.suffix == ".parquet" or p.name == "fundq_calendar_audit.csv"
+            },
         }
         (stage / "manifest.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         if directory.exists() and not any(directory.iterdir()):
@@ -621,7 +629,7 @@ def prepare_data(data_dir, debug=True, username="jiaruifeng", seed=32800, *, inp
             # Windows virtualised temp volumes sometimes reject all renames. Publish the
             # completion manifest last so consumers cannot read a partially copied panel.
             directory.mkdir()
-            for src in stage.glob("*.parquet"):
-                shutil.copyfile(src, directory / src.name)
+            for name in meta["sha256"]:
+                shutil.copyfile(stage / name, directory / name)
             shutil.copyfile(stage / "manifest.json", manifest_path)
     return directory

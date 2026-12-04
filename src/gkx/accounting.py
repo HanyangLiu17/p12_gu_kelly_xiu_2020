@@ -6,6 +6,8 @@ All currency-valued Compustat inputs use USD millions. Zero denominators remain 
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 
@@ -26,6 +28,108 @@ def ratio(numerator, denominator):
     return numerator / denominator.where(denominator.ne(0))
 
 
+def _annual_projection(day, history):
+    """Project the next regular quarter labels from a previously eligible Q4."""
+    if history is None:
+        return pd.NaT, None, None, None
+    eligible = history.loc[history.available.le(day) & history.expires.ge(day)]
+    if eligible.empty:
+        return pd.NaT, None, None, None
+    anchor = eligible.iloc[-1]
+    end, year = anchor.datadate, anchor.fyear
+    months = (day.year - end.year) * 12 + day.month - end.month
+    if months % 3 or pd.isna(year) or year % 1:
+        return end, year, None, None
+    steps = months // 3
+    return end, year, int(year) + (steps + 3) // 4, (steps - 1) % 4 + 1
+
+
+def _quarter_calendars(quarterly, annual):
+    """Resolve overlapping fiscal calendars from previously eligible annual reports.
+
+    The latest annual end must pass the project's six-month publication lag
+    and 18-month expiry at the *quarter end*. A unique projected fiscal label
+    selects one whole source row. An unresolved date stays as a missing filing.
+    """
+    keys = ["gvkey", "datadate"]
+    q = quarterly.assign(
+        datadate=pd.to_datetime(quarterly.datadate),
+        rdq=pd.to_datetime(quarterly.rdq),
+    ).reset_index(drop=True)
+    repeated = q.duplicated(keys, keep=False)
+    columns = keys + [
+        "source_rows", "distinct_versions", "annual_end", "annual_fyear",
+        "expected_fyearq", "expected_fqtr", "decision",
+        "selected_fyearq", "selected_fqtr", "selected_rdq",
+    ]
+    if not repeated.any():
+        return q, pd.DataFrame(columns=columns)
+
+    duplicates = q.loc[repeated]
+    if duplicates[keys].isna().any().any():
+        raise ValueError("Repeated quarterly filing with a missing company or period end")
+    calendars = {}
+    if annual is not None and not annual.empty:
+        a = annual.loc[annual.gvkey.isin(duplicates.gvkey), keys + ["fyear"]].copy()
+        a["datadate"] = pd.to_datetime(a.datadate)
+        a = a.dropna(subset=["datadate"]).drop_duplicates().sort_values("datadate")
+        if a.duplicated(keys).any():
+            raise ValueError("Conflicting annual fiscal labels for a calendar anchor")
+        end = a.datadate.dt.to_period("M").dt.to_timestamp("M")
+        a["available"] = end + pd.offsets.MonthEnd(6)
+        a["expires"] = end + pd.offsets.MonthEnd(18)
+        a["fyear"] = pd.to_numeric(a.fyear, errors="coerce")
+        calendars = {firm: rows for firm, rows in a.groupby("gvkey", sort=False)}
+
+    chosen, masked, audit_rows = [], [], []
+    matched_indices = set()
+    for (firm, day), group in duplicates.groupby(keys, sort=True):
+        versions = group.drop_duplicates()
+        selected = None
+        annual_end, annual_year = pd.NaT, None
+        expected_year = expected_quarter = None
+        decision = "no_eligible_annual"
+        if len(versions) == 1:
+            selected = versions.iloc[0]
+            decision = "exact_copy"
+        else:
+            projection = _annual_projection(day, calendars.get(firm))
+            annual_end, annual_year, expected_year, expected_quarter = projection
+            if pd.notna(annual_end):
+                decision = "no_regular_projection"
+            if expected_quarter is not None:
+                year = pd.to_numeric(versions.fyearq, errors="coerce")
+                quarter = pd.to_numeric(versions.fqtr, errors="coerce")
+                wanted = year.eq(expected_year) & quarter.eq(expected_quarter)
+                match = versions.loc[wanted]
+                decision = "no_match" if match.empty else "multiple_matches"
+                if len(match) == 1:
+                    selected = match.iloc[0]
+                    matched_indices.add(selected.name)
+                    decision = "annual_calendar"
+        if selected is None:
+            masked.append((firm, day))
+        else:
+            chosen.append(selected.name)
+        audit_rows.append((
+            firm, day, len(group), len(versions), annual_end, annual_year,
+            expected_year, expected_quarter, decision,
+            None if selected is None else selected.fyearq,
+            None if selected is None else selected.fqtr,
+            pd.NaT if selected is None else selected.rdq,
+        ))
+
+    audit = pd.DataFrame(audit_rows, columns=columns)
+    resolved = q.loc[chosen].copy()
+    resolved["_calendar_overlap"] = resolved.index.isin(matched_indices)
+    parts = [q.loc[~repeated].assign(_calendar_overlap=False), resolved]
+    if masked:
+        blank = pd.DataFrame(masked, columns=keys).reindex(columns=q.columns)
+        blank["rdq"] = pd.NaT
+        parts.append(blank.assign(_calendar_overlap=True))
+    return pd.concat(parts, ignore_index=True), audit
+
+
 def _history(frame, fields, quarterly=False):
     """Preserve fiscal gaps. A missing fiscal period cannot serve as a one-period lag."""
     f = frame.copy()
@@ -38,6 +142,28 @@ def _history(frame, fields, quarterly=False):
             f[col] = pd.to_numeric(f[col], errors="coerce")
     fiscal = f.fyearq * 4 + f.fqtr if quarterly else f.fyear
     firms = f.gvkey
+    if quarterly and "_calendar_overlap" in f:
+        month = f.datadate.dt.year * 12 + f.datadate.dt.month
+        near_overlap = f["_calendar_overlap"] | f["_calendar_overlap"].groupby(
+            firms, sort=False
+        ).shift(fill_value=False)
+        broken = (
+            fiscal.groupby(firms, sort=False).diff().ne(1).fillna(True)
+            | month.groupby(firms, sort=False).diff().ne(3).fillna(True)
+        )
+        end = f.datadate.dt.to_period("M").dt.to_timestamp("M")
+        eligible = end + pd.offsets.MonthEnd(4)
+        known = pd.concat([eligible, f.rdq], axis=1).max(axis=1)
+        latest = known.groupby(firms, sort=False).cummax()
+        prior_latest = latest.groupby(firms, sort=False).shift()
+        seen_overlap = f["_calendar_overlap"].groupby(firms, sort=False).cummax()
+        # Lags and rolling statistics cannot cross an unresolved fiscal period
+        # or a calendar break. For affected histories, also prevent a late
+        # publication from feeding a lag before the later row is available.
+        restart = (near_overlap & broken) | (seen_overlap & prior_latest.gt(known))
+        new_firm = firms.ne(firms.shift()).fillna(True)
+        f["_history_segment"] = (new_firm | restart).cumsum()
+        firms = f["_history_segment"]
 
     def lag(series, periods=1):
         previous = series.groupby(firms, sort=False).shift(periods)
@@ -198,12 +324,23 @@ def annual_features(annual, cpi):
     return v.replace([np.inf, -np.inf], np.nan)
 
 
-def quarterly_features(quarterly, annual=None):
+def quarterly_features(quarterly, annual=None, *, audit_path=None):
+    quarterly, audit = _quarter_calendars(quarterly, annual)
+    if audit_path is not None:
+        audit.to_csv(audit_path, index=False)
+    if not audit.empty:
+        logging.getLogger(__name__).info(
+            "FUNDQ_CALENDAR keys=%s decisions=%s",
+            len(audit), audit.decision.value_counts().to_dict(),
+        )
     f, lag = _history(quarterly, QUARTERLY_FIELDS, quarterly=True)
     v = f[["gvkey", "datadate", "rdq"]].copy()
+    firms = f.get("_history_segment", f.gvkey)
 
     def volatility(series):
-        result = series.groupby(f.gvkey, sort=False).transform(lambda x: x.rolling(16).std())
+        result = series.groupby(firms, sort=False).transform(
+            lambda x: x.rolling(16).std()
+        )
         return result.where(lag(f.fqtr, 15).notna())
 
     v["cash"] = ratio(f.cheq, f.atq)
@@ -211,8 +348,9 @@ def quarterly_features(quarterly, annual=None):
     investment = ratio(f.ppentq - lag(f.ppentq), f.saleq.where(f.saleq > 0, 0.01))
     v["cinvest"] = investment - (lag(investment) + lag(investment, 2) + lag(investment, 3)) / 3
     rising = f.ibq > lag(f.ibq)
-    spells = (~rising).groupby(f.gvkey).cumsum()
-    v["nincr"] = rising.groupby([f.gvkey, spells]).cumsum().clip(upper=8).where(lag(f.ibq).notna())
+    spells = (~rising).groupby(firms).cumsum()
+    streak = rising.groupby([firms, spells]).cumsum().clip(upper=8)
+    v["nincr"] = streak.where(lag(f.ibq).notna())
     v["roaq"] = ratio(f.ibq, lag(f.atq))
     v["roavol"] = volatility(v.roaq)
     eq = f.seqq.fillna(f.ceqq + f.pstkq.fillna(0)).fillna(f.atq - f.ltq)
