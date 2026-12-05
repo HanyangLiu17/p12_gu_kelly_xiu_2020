@@ -55,6 +55,16 @@ def main():
     if market_paths:
         command.extend(["--market-report", str(market_paths[0])])
     else:
+        queued = subprocess.run(["squeue", "-h", "-j", args.market_job, "-o", "%T"], capture_output=True, text=True)
+        if queued.returncode or not queued.stdout.strip():
+            log = ROOT / f"_output/data_audit/market-{args.market_job}.log"
+            if log.exists():
+                print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]), flush=True)
+            raise RuntimeError("The market job is not queued and has no completed report. Review its log before submitting a dependent job.")
+        print(f"Market job {args.market_job}: {queued.stdout.strip()}", flush=True)
+        log = ROOT / f"_output/data_audit/market-{args.market_job}.log"
+        if log.exists():
+            print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]), flush=True)
         command.extend(["--market-job-id", args.market_job, "--after-job", args.market_job])
     print(f"Approved accounting: {accounting_path.parent}", flush=True)
     print(f"Approved public snapshot: {public_path.parent}", flush=True)
