@@ -1,0 +1,15 @@
+# CPU data construction and B models; does not install template/demo packages.
+numpy>=1.26.4,<3
+pandas>=2.2.3,<3
+polars>=1.9,<2
+scipy>=1.12,<2
+scikit-learn>=1.5.2,<1.8
+statsmodels>=0.14.2,<0.15
+pyarrow>=17,<23
+psycopg2-binary>=2.9.9,<3
+wrds>=3.2,<4
+requests>=2.32,<3
+openpyxl>=3.1.5,<4
+pytest>=8.3,<10
+doit>=0.36,<0.37
+python-decouple>=3.8,<4

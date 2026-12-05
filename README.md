@@ -2,7 +2,37 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Status: initial project scaffold. Replication results are not yet available.**
+**Status: implementation in progress. Replication results are not yet available.**
+
+The `implement-b-and-wrds-panel` branch adds the B evaluation protocol and Midway
+source checks. The required workflow is to rebuild A from original WRDS data,
+validate all 94 characteristics, and only then run formal B estimation. Public
+author characteristic panels are not a substitute for this rebuild. No empirical
+table is complete merely because its evaluation code passes unit tests.
+
+### Midway access check
+
+Confirmed configuration: user `hanyangliu`, Slurm account `finm32800`, project
+root `/project/finm32800/hanyangliu/p12_gu_kelly_xiu_2020`. Partition `caslake`
+must pass `sbatch --test-only`; listing it in `sinfo` alone does not prove access.
+WRDS login was independently verified by the user on Midway. Use its saved
+`~/.pgpass`, outside the repository, with permissions `600`.
+
+```bash
+"$HOME/.venvs/p12/bin/python" -m pip install -r requirements-midway.txt
+"$HOME/.venvs/p12/bin/python" scripts/midway_preflight.py
+```
+
+Preflight checks actual SELECT permission, required source fields, source end
+dates, and a Slurm dry run. It writes timestamped diagnostics under ignored
+`_output/preflight/`. It does not download the panel or submit a real job.
+Midway login nodes provide Internet access; compute nodes do not. Separate
+network data staging from feature computation and estimation. Full estimation
+must run on compute nodes, after the complete raw-data rebuild is validated.
+
+Legacy CRSP tables are used for the original replication. Do not silently label
+their endpoint as the latest available update, or splice CIZ returns into the
+replication without auditing the return/delisting and security-universe changes.
 
 ## Team
 

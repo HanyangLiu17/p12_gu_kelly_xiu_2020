@@ -1,4 +1,4 @@
-"""Initial project tasks; empirical replication tasks will be added during development."""
+"""Project checks and explicit data-access preflight; no implicit data downloads."""
 import sys
 from pathlib import Path
 
@@ -18,9 +18,18 @@ def task_config():
 
 
 def task_tests():
-    """Run the inherited helper tests without credentials or external data."""
+    """Run helper and B forecast-protocol tests without credentials or external data."""
     return {
-        "actions": [[sys.executable, "-m", "pytest", "-q", "src/test_misc_tools.py"]],
+        "actions": [[sys.executable, "-m", "pytest", "-q", "src/test_misc_tools.py", "tests"]],
+        "verbosity": 2,
+        "clean": [],
+    }
+
+
+def task_preflight():
+    """Check actual WRDS table access and Midway scheduling (requires saved login)."""
+    return {
+        "actions": [[sys.executable, "scripts/midway_preflight.py"]],
         "verbosity": 2,
         "clean": [],
     }
