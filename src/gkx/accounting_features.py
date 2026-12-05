@@ -27,7 +27,13 @@ class FiscalLags:
         self.frame = frame
         self.period = 4*frame.fyearq+frame.fqtr if quarterly else frame.fyear
         self.currency_name = "curcdq" if quarterly else "curcd"
-        self.index = pd.MultiIndex.from_arrays([frame.gvkey, self.period], names=["gvkey", "fiscal_period"])
+        arrays, names = [frame.gvkey], ["gvkey"]
+        if "_history_segment" in frame:
+            arrays.append(frame._history_segment)
+            names.append("history_segment")
+        arrays.append(self.period)
+        names.append("fiscal_period")
+        self.index = pd.MultiIndex.from_arrays(arrays, names=names)
         if self.index.has_duplicates or self.period.isna().any() or self.period.mod(1).ne(0).any():
             raise ValueError("Duplicate or missing firm/fiscal-period keys require accounting-source review.")
         self.positions = {}
@@ -36,11 +42,21 @@ class FiscalLags:
         if not isinstance(lag, (int, np.integer)) or lag < 1:
             raise ValueError("Fiscal lag must be a positive integer.")
         if lag not in self.positions:
-            target = pd.MultiIndex.from_arrays([self.frame.gvkey, self.period-lag], names=self.index.names)
+            arrays = [self.frame.gvkey]
+            if "_history_segment" in self.frame:
+                arrays.append(self.frame._history_segment)
+            arrays.append(self.period-lag)
+            target = pd.MultiIndex.from_arrays(arrays, names=self.index.names)
             self.positions[lag] = self.index.get_indexer(target)
         positions = self.positions[lag]
         result = pd.Series(self.frame[column].to_numpy()[np.maximum(positions, 0)], index=self.frame.index)
         valid = positions >= 0
+        prior_date = pd.to_datetime(self.frame.datadate).to_numpy()[np.maximum(positions, 0)] if "datadate" in self.frame else None
+        if prior_date is not None:
+            valid &= (prior_date < pd.to_datetime(self.frame.datadate).to_numpy())
+        if "available_month" in self.frame:
+            known = pd.PeriodIndex(self.frame.available_month, freq="M").asi8
+            valid &= known[np.maximum(positions, 0)] <= known
         if self.currency_name in self.frame:
             currency = self.frame[self.currency_name].to_numpy()
             valid &= self.frame[self.currency_name].eq(currency[np.maximum(positions, 0)]).to_numpy()
@@ -70,6 +86,7 @@ def annual_features(statements, fiscal_cpi):
     assert_unique(f, ["gvkey", "datadate"], "annual statement")
     if f[["gvkey", "fyear"]].isna().any().any():
         raise ValueError("Annual fiscal year and firm identifiers must be present.")
+    f["available_month"] = statement_available_month(f.datadate, "annual").astype(str)
     prev = FiscalLags(f)
     a, pa = f["at"], prev("at")
     avg_a = (a + pa) / 2
@@ -103,7 +120,7 @@ def annual_features(statements, fiscal_cpi):
     f["acc"] = divide(accrual, avg_a)
     f["absacc"] = f.acc.abs()
     f["pctacc"] = divide(accrual, f.ib.abs().where(f.ib != 0, .01))
-    f["age"] = f.fyear - f.groupby("gvkey").fyear.transform("min") + 1
+    f["age"] = f.fyear - f.groupby("gvkey").fyear.cummin() + 1
     f["agr"], f["chcsho"], f["egr"], f["lgr"], f["sgr"] = (
         growth("at"), growth("csho"), growth("ceq"), growth("lt"), growth("sale"))
     f["bm"] = divide(be, me)
@@ -186,7 +203,9 @@ def annual_features(statements, fiscal_cpi):
         raise ValueError("CPI must cover every annual statement year.")
     real_sga = f.xsga.to_numpy(dtype=float) / cpi
     capital, last_key, last_year, value = np.full(len(f), np.nan), None, None, np.nan
-    for i, (key, year, spending) in enumerate(zip(f.gvkey, f.fyear, real_sga)):
+    segments = f._history_segment if "_history_segment" in f else pd.Series(0, index=f.index)
+    history_keys = zip(f.gvkey, segments, f.curcd)
+    for i, (key, year, spending) in enumerate(zip(history_keys, f.fyear, real_sga)):
         if key != last_key:
             value, last_year = np.nan, None
         if np.isfinite(spending):
@@ -203,6 +222,7 @@ def quarterly_features(statements):
     """Quarterly own-firm quantities; event-window and industry scores are attached later."""
     f = statements.sort_values(["gvkey", "datadate"]).reset_index(drop=True).copy()
     assert_unique(f, ["gvkey", "datadate"], "quarterly statement")
+    f["available_month"] = statement_available_month(f.datadate, "quarterly", f.rdq).astype(str)
     prev = FiscalLags(f, quarterly=True)
     quarter = 4*f.fyearq + f.fqtr
     if quarter.isna().any():

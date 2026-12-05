@@ -160,6 +160,32 @@ signature and real-data origin. The adapter preserves the producer's return-mont
 dating and retains missing labels until evaluation; it rejects synthetic output
 and shifted or different stock-month samples.
 
+On 2026-12-05 the complete 1950-2024 raw download passed its inventory audit.
+The accounting-source audit found fiscal placeholders and overlapping quarterly
+calendars; it did not yet pass the accounting-formula gate. The user approved
+the following derived-only treatment: combine whole-row exact copies, select
+one quarterly version only if a previously public annual calendar uniquely
+identifies it, and mask unresolved or invalid-period filings while retaining
+the corresponding stocks. Raw files are retained. A masked newer filing blocks
+fallback to an older good filing; fiscal-calendar breaks restart financial
+histories. Late releases cannot enter lags before becoming available. Currency
+changes also restart accumulated organizational capital.
+
+Run the approved preparation plus the effective-US-universe audit on Midway:
+
+```bash
+python scripts/submit_accounting.py --wait
+```
+
+This submits one CPU, 24 GB and one hour on `finm32800/caslake`. It writes a
+new private snapshot under `_data/accounting_prepared/` with normalized filings,
+case decisions, file hashes and a completion report. It counts currencies only
+after dated CCM/financial availability matching to eligible CRSP stock-months,
+and counts SIC codes only in actual eligible monthly observations. All share
+codes are retained. No currency is converted and no industry is removed to
+force 74 dummy columns. Currency treatment, industry design, the integrated
+94-characteristic panel and all formal model results remain pending.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).
