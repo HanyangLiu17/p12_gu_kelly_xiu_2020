@@ -41,8 +41,11 @@ def main():
     if args.wait:
         previous = None
         while True:
-            state = subprocess.run(["squeue", "-h", "-j", job, "-o", "%T"],
-                                   check=True, capture_output=True, text=True).stdout.strip()
+            queued = subprocess.run(["squeue", "-h", "-j", job, "-o", "%T"],
+                                    capture_output=True, text=True)
+            if queued.returncode and "invalid job id" not in queued.stderr.lower():
+                raise RuntimeError(f"Cannot query Slurm job: {queued.stderr.strip()}")
+            state = queued.stdout.strip() if queued.returncode == 0 else ""
             if not state:
                 break
             if state != previous:
