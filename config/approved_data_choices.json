@@ -1,0 +1,20 @@
+{
+  "confirmed_date": "2026-12-05",
+  "source_origin": "original_wrds_rebuild",
+  "currency_policy": "usd_statements_only",
+  "foreign_reporting_stocks": "retain stocks; mask financial features; report coverage impact",
+  "industry_policy": "fixed nonzero historical SIC2 in the initial training period",
+  "industry_training_target_start": "1957-03",
+  "industry_training_target_end": "1974-12",
+  "expected_industry_count": 74,
+  "unknown_or_later_unseen_industry": "all-zero industry vector",
+  "authors_exact_industry_crosswalk_verified": false,
+  "target_start": "1957-03",
+  "target_end": "2024-12",
+  "public_start_month": "1950-01",
+  "public_end_month": "2024-12",
+  "public_sources_sha256": {
+    "goyal": "be74347c37d387fcdeeaf1f24a1332a6382f47943dd331906a5f9de0a30fe480",
+    "cpi": "0e1fc35d62c4b76698418b4e6a8f259ca23407a52bf3f5971597afe0388cadfc"
+  }
+}

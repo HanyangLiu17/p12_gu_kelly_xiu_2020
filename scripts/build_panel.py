@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from gkx.announcement_features import announcement_features
 from gkx.artifacts import ArtifactStore, file_sha256
 from gkx.characteristic_schema import CHARACTERISTICS
+from gkx.industry_design import initial_industry_codebook
 from gkx.panel_build import assemble_year, financial_features, realized_monthly_returns
 from gkx.panel_primitives import monthly_base
 from gkx.raw_store import RawStore
@@ -37,7 +38,9 @@ def verify_snapshot(directory, hashes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accounting-directory", type=Path, required=True)
-    parser.add_argument("--market-report", type=Path, required=True)
+    market_choice = parser.add_mutually_exclusive_group(required=True)
+    market_choice.add_argument("--market-report", type=Path)
+    market_choice.add_argument("--market-job-id")
     parser.add_argument("--public-directory", type=Path, required=True)
     parser.add_argument("--currency-policy", choices=["usd_statements_only"], required=True)
     parser.add_argument("--target-start", default="1957-03")
@@ -49,6 +52,15 @@ def main():
     verify_snapshot(args.accounting_directory, accounting_report["prepared_sha256"])
     public = json.loads((args.public_directory / "complete.json").read_text(encoding="utf-8"))
     verify_snapshot(args.public_directory, public["prepared_sha256"])
+    if args.market_job_id:
+        matches = []
+        for path in (ROOT / "_data/market_prepared").glob("*/market_complete_*.json"):
+            report = json.loads(path.read_text(encoding="utf-8"))
+            if str(report.get("slurm_job_id")) == args.market_job_id and report.get("market_complete"):
+                matches.append(path)
+        if len(matches) != 1:
+            raise ValueError(f"Expected one completed market report for job {args.market_job_id}; found {len(matches)}.")
+        args.market_report = matches[0]
     market_report = json.loads(args.market_report.read_text(encoding="utf-8"))
     if not market_report.get("market_complete"):
         raise ValueError("Market build is incomplete.")
@@ -59,6 +71,14 @@ def main():
     last_year = pd.Period(args.target_end, freq="M").year
     links, names, sp500 = store.read("links"), store.read("names"), store.read("sp500")
     delist = store.read("delist", 1950, last_year)
+    def initial_universe():
+        for year in range(1957, 1975):
+            initial = monthly_base(store.read("monthly", year, year), names, delist)
+            yield pd.DataFrame({"sic2": initial.sic2,
+                                "target_month": (pd.PeriodIndex(initial.asof_month, freq="M")+1).astype(str)})
+    preliminary_codebook = initial_industry_codebook(initial_universe())
+    print(f"Initial training industry check: {preliminary_codebook['industry_count']} codes; "
+          f"{preliminary_codebook['feature_count']} inputs", flush=True)
     metadata_inputs = [store.receipt(name) for name in ["links", "names", "sp500"]]
     identity = {"stage": "original_wrds_94_characteristic_panel", "version": 1,
                 "source_origin": "original_wrds_rebuild", "currency_policy": args.currency_policy,
@@ -69,10 +89,10 @@ def main():
                                            for value in metadata_inputs],
                 "code": {name: file_sha256(ROOT / "src/gkx" / name) for name in
                          ["panel_build.py", "accounting_features.py", "availability.py", "announcement_features.py",
-                          "panel_primitives.py", "splits.py"]},
+                          "panel_primitives.py", "splits.py", "industry_design.py"]},
                 "script_sha256": file_sha256(__file__),
                 "rank_imputation": "observed ranks [-1,1], median rank fill; whole missing month gets zero",
-                "industry": "retain historical raw SIC2; industry design is a later explicit training choice",
+                "industry": "fixed initial train 1957-03..1974-12 nonzero historical SIC2; exactly 74 required; others zero",
                 "portfolio_accounting": "previous-calendar-year available reports; USD millions / previous December CRSP dollars",
                 "portfolio_universe": "10/11 share codes for FF sorts; all listed share codes retained for stock predictions"}
     cache = ArtifactStore(ROOT / "_data/panel_prepared", identity)
@@ -125,9 +145,13 @@ def main():
     counts = coverage[list(CHARACTERISTICS)].sum().astype(int)
     never_observed = counts.index[counts.eq(0)].tolist()
     complete_months = targets.equals(required)
+    codebook = initial_industry_codebook(cache.read(f"panel/{item['year']}", columns=["sic2", "target_month"])
+                                       for item in reports if item["year"] <= 1974)
+    if codebook["codes"] != preliminary_codebook["codes"]:
+        raise ValueError("Integrated panel industry vocabulary differs from the original formation universe.")
     report = {"created_utc": datetime.now(timezone.utc).isoformat(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
               "identity": identity, "identity_sha256": cache.key, "directory": str(cache.directory),
-              "source_origin": "original_wrds_rebuild", "panel_complete": complete_months,
+              "source_origin": "original_wrds_rebuild", "industry_codebook": codebook, "panel_complete": complete_months,
               "ready_for_model_fitting": complete_months and not never_observed,
               "yearly": reports, "observed_characteristic_counts": counts.to_dict(),
               "never_observed_characteristics": never_observed,
@@ -137,7 +161,7 @@ def main():
     report_path = cache.directory / f"panel_complete_{uuid.uuid4().hex}.json"
     with report_path.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
-    print(json.dumps({key: report[key] for key in ["panel_complete", "ready_for_model_fitting", "never_observed_characteristics",
+    print(json.dumps({key: report[key] for key in ["panel_complete", "ready_for_model_fitting", "industry_codebook", "never_observed_characteristics",
                       "total_stock_months", "labeled_stock_months", "first_target_month", "last_target_month"]}, indent=2))
     print(f"PANEL_REPORT: {report_path}", flush=True)
     if not report["ready_for_model_fitting"]:

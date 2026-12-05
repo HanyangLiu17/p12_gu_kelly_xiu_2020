@@ -203,8 +203,7 @@ unfinished or changed output is never silently accepted as complete.
 `scripts/build_panel.py` integrates market features, dated statements, peer
 comparisons and observed announcement windows. It requires exact completed
 snapshots and an explicit currency policy; no choice is applied automatically.
-The implemented `usd_statements_only` option is available for review, and has
-not yet been selected for the empirical panel. Its tests retain foreign-reporting
+The user confirmed `usd_statements_only` on 2026-12-05. Its tests retain foreign-reporting
 stocks while masking their accounting signals. CRSP event signals are independent
 of reporting currency. Next-month returns include observed delisting-only labels;
 next-month exchange, price or characteristic availability never filters known
@@ -212,6 +211,33 @@ formation holdings. All formation stocks enter ranking before label availability
 is considered. Monthly pre-imputation coverage and unranked audit shards are
 saved separately from float32 model inputs. A missing monthly interval or an
 entirely unobserved characteristic prevents a model-ready completion report.
+
+The completed accounting job `64568466` retained 585,881 dated annual filings,
+masking 469 invalid-period filings; 1,292 overlapping quarterly dates were
+resolved from previously public annual calendars. The quarterly derived file
+contains 2,049,866 dated filings, including 466 masked filings. The effective
+US universe audit finds CAD annual reports in 63,191 stock-months (about 1.44%)
+and CAD quarterly reports in 40,635 stock-months (about 0.92%). These figures
+include 1957-2024 formation observations and are not supervised-sample counts.
+
+Approved choices are recorded in `config/approved_data_choices.json`. The industry
+vocabulary uses nonzero historical SIC2 observed in the first training period,
+dated by **target return month**, 1957-03 through 1974-12. Exactly 74 columns are
+required, giving 94 + 8*94 + 74 = 920 inputs. Unknown and later unseen industries
+receive zero industry vectors; their stocks remain in the panel. This convention
+has not been verified against the authors' exact industry crosswalk. A count
+other than 74 stops the build for review rather than removing observations.
+
+To continue from identified completed/queued jobs, without choosing new inputs:
+
+```bash
+python scripts/submit_current_panel.py --accounting-job 64568466 --market-job 64591768
+```
+
+The helper locates the specified accounting job and the approved public content
+hashes. If the specified market job has not completed, Slurm starts the panel
+job only after that market job succeeds. Completed immutable market outputs are
+reused even if SSH disconnects. The helper never resubmits the market job.
 
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and

@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--last-year", type=int, default=2024)
     parser.add_argument("--accounting-directory", type=Path)
     parser.add_argument("--market-report", type=Path)
+    parser.add_argument("--market-job-id")
+    parser.add_argument("--after-job")
     parser.add_argument("--public-directory", type=Path)
     parser.add_argument("--currency-policy", choices=["usd_statements_only"])
     args = parser.parse_args()
@@ -28,15 +30,23 @@ def main():
         arguments = ["--first-year", str(args.first_year), "--last-year", str(args.last_year)]
     else:
         arguments = []
-        for flag in ["accounting_directory", "market_report", "public_directory", "currency_policy"]:
+        for flag in ["accounting_directory", "public_directory", "currency_policy"]:
             value = getattr(args, flag)
             if value is None:
                 parser.error(f"panel requires --{flag.replace('_', '-')}; no policy or input is chosen implicitly")
             arguments.extend(["--"+flag.replace("_", "-"), str(value)])
+        if bool(args.market_report) == bool(args.market_job_id):
+            parser.error("panel requires exactly one of --market-report and --market-job-id")
+        arguments.extend(["--market-report", str(args.market_report)] if args.market_report else
+                         ["--market-job-id", str(args.market_job_id)])
     logs = ROOT / "_output/data_audit"
     logs.mkdir(parents=True, exist_ok=True)
     command = ["sbatch", "--parsable", f"--chdir={ROOT}", f"--output={logs}/{args.stage}-%j.log",
                str(ROOT / f"hpc/build_{args.stage}.sbatch"), *arguments]
+    if args.after_job:
+        if not args.after_job.isdigit():
+            parser.error("--after-job must be a numeric Slurm job ID")
+        command.insert(2, f"--dependency=afterok:{args.after_job}")
     subprocess.run([command[0], "--test-only", *command[1:]], cwd=ROOT, check=True)
     result = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
     job = result.stdout.strip().split(";", 1)[0]
