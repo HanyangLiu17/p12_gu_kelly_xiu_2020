@@ -52,6 +52,8 @@ class AccountingTests(unittest.TestCase):
         self.assertTrue(lag_fiscal(f, "at").isna().all())
         f.loc[3, "curcd"] = "USD"
         self.assertEqual(lag_fiscal(f, "at").iloc[3], 5.)
+        # A two-year lag still finds 1980 at 1982 when 1981 is missing.
+        self.assertEqual(lag_fiscal(f, "at", 2).iloc[1], 10.)
 
     def test_quarterly_lag_and_late_announcement(self):
         f = pd.DataFrame(np.nan, index=range(2), columns=SOURCES["quarterly"].columns)

@@ -131,12 +131,34 @@ Organizational-capital deflation uses the trailing 12-month CPI average ending
 in the firm's fiscal month, avoiding later calendar-year inflation information.
 This convention must be disclosed when comparing to a calendar-year deflator.
 
-The accounting module now implements own-firm annual/quarterly formulas. The
-monthly availability joins, industry adjustments, announcement-window variables,
-daily/weekly-market characteristics, and final complete-panel validation remain
-under construction. Operating profitability follows the original FF2015 BE
+The accounting module implements own-firm annual/quarterly formulas. Dated CCM
+joins, industry comparisons, announcement windows, monthly momentum, daily
+liquidity/volatility, and weekly-market regressions have numerical checks. The
+integrated full panel and its empirical validation remain under construction.
+Operating profitability follows the original FF2015 BE
 denominator; it must not silently adopt the later French-library minority-interest
 revision. Formula tests are hand-calculated checks, not author-panel validation.
+
+The user expanded the implementation scope on 2026-12-05 to run all 13 models
+on the same real WRDS rebuild. Nonlinear training routines are adapted from the
+team's `jiarui/gkx-replication-v3` branch, reviewed commit
+`e2b1978d48ac1859ccf79903b5a8a407761dc6a6`. The formal neural entry uses 10
+ensemble members, 100 epochs, 10,000-observation batches, patience 5, and the
+published hidden-width pyramid. RF uses 300 trees. GBRT evaluates nested tree
+prefixes from four depth/rate fits and starts from zero as in Appendix B.2.
+Grid discretization and software versions are explicit. Formal historical model
+results remain pending. Tests and a local neural save/replay check use fixtures.
+
+Optional CPU neural dependency, installed only in the configured environment:
+
+```bash
+python -m pip install -r requirements-neural-cpu.txt
+```
+
+Model outputs imported from a teammate must identify the same prepared panel's
+signature and real-data origin. The adapter preserves the producer's return-month
+dating and retains missing labels until evaluation; it rejects synthetic output
+and shifted or different stock-month samples.
 
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and

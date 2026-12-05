@@ -1,0 +1,4 @@
+# Install only after requirements-midway.txt, inside the Midway project environment.
+# Formal neural ensembles run on CPU; a CUDA environment is a separate measured choice.
+--index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu

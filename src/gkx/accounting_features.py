@@ -21,20 +21,35 @@ def divide(numerator, denominator):
     return result.replace([np.inf, -np.inf], np.nan)
 
 
+class FiscalLags:
+    """Cache exact fiscal-period lookup positions across many characteristic fields."""
+    def __init__(self, frame, quarterly=False):
+        self.frame = frame
+        self.period = 4*frame.fyearq+frame.fqtr if quarterly else frame.fyear
+        self.currency_name = "curcdq" if quarterly else "curcd"
+        self.index = pd.MultiIndex.from_arrays([frame.gvkey, self.period], names=["gvkey", "fiscal_period"])
+        if self.index.has_duplicates or self.period.isna().any() or self.period.mod(1).ne(0).any():
+            raise ValueError("Duplicate or missing firm/fiscal-period keys require accounting-source review.")
+        self.positions = {}
+
+    def __call__(self, column, lag=1):
+        if not isinstance(lag, (int, np.integer)) or lag < 1:
+            raise ValueError("Fiscal lag must be a positive integer.")
+        if lag not in self.positions:
+            target = pd.MultiIndex.from_arrays([self.frame.gvkey, self.period-lag], names=self.index.names)
+            self.positions[lag] = self.index.get_indexer(target)
+        positions = self.positions[lag]
+        result = pd.Series(self.frame[column].to_numpy()[np.maximum(positions, 0)], index=self.frame.index)
+        valid = positions >= 0
+        if self.currency_name in self.frame:
+            currency = self.frame[self.currency_name].to_numpy()
+            valid &= self.frame[self.currency_name].eq(currency[np.maximum(positions, 0)]).to_numpy()
+        return result.where(valid)
+
+
 def lag_fiscal(frame, column, lag=1, quarterly=False):
     """Lookup the same firm's exact fiscal period, preserving gaps and currency."""
-    period = (4 * frame.fyearq + frame.fqtr) if quarterly else frame.fyear
-    currency_name = "curcdq" if quarterly else "curcd"
-    index = pd.MultiIndex.from_arrays([frame.gvkey, period], names=["gvkey", "fiscal_period"])
-    if index.has_duplicates or period.isna().any():
-        raise ValueError("Duplicate or missing firm/fiscal-period keys require accounting-source review.")
-    target = pd.MultiIndex.from_arrays([frame.gvkey, period - lag], names=index.names)
-    result = pd.Series(frame[column].to_numpy(), index=index).reindex(target).to_numpy()
-    result = pd.Series(result, index=frame.index)
-    if currency_name in frame:
-        prior_currency = pd.Series(frame[currency_name].to_numpy(), index=index).reindex(target).to_numpy()
-        result = result.where(frame[currency_name].eq(prior_currency))
-    return result
+    return FiscalLags(frame, quarterly)(column, lag)
 
 
 def book_equity(frame):
@@ -55,7 +70,7 @@ def annual_features(statements, fiscal_cpi):
     assert_unique(f, ["gvkey", "datadate"], "annual statement")
     if f[["gvkey", "fyear"]].isna().any().any():
         raise ValueError("Annual fiscal year and firm identifiers must be present.")
-    prev = lambda column, lag=1: lag_fiscal(f, column, lag)
+    prev = FiscalLags(f)
     a, pa = f["at"], prev("at")
     avg_a = (a + pa) / 2
     growth = lambda column: divide(f[column] - prev(column), prev(column))
@@ -166,7 +181,8 @@ def annual_features(statements, fiscal_cpi):
     if not isinstance(fiscal_cpi.index, pd.PeriodIndex) or fiscal_cpi.index.freqstr != "M":
         raise ValueError("Fiscal CPI must be indexed by fiscal months, not full calendar years.")
     cpi = fiscal_cpi.reindex(pd.PeriodIndex(pd.to_datetime(f.datadate), freq="M")).to_numpy(dtype=float)
-    if np.any(~np.isfinite(cpi)) or np.any(cpi <= 0):
+    needed = f.xsga.notna().to_numpy()
+    if np.any(~np.isfinite(cpi[needed])) or np.any(cpi[needed] <= 0):
         raise ValueError("CPI must cover every annual statement year.")
     real_sga = f.xsga.to_numpy(dtype=float) / cpi
     capital, last_key, last_year, value = np.full(len(f), np.nan), None, None, np.nan
@@ -187,7 +203,7 @@ def quarterly_features(statements):
     """Quarterly own-firm quantities; event-window and industry scores are attached later."""
     f = statements.sort_values(["gvkey", "datadate"]).reset_index(drop=True).copy()
     assert_unique(f, ["gvkey", "datadate"], "quarterly statement")
-    prev = lambda column, lag=1: lag_fiscal(f, column, lag, quarterly=True)
+    prev = FiscalLags(f, quarterly=True)
     quarter = 4*f.fyearq + f.fqtr
     if quarter.isna().any():
         raise ValueError("Quarterly fiscal-year/quarter codes must be present.")
