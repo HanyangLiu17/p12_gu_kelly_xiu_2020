@@ -42,7 +42,7 @@ SOURCES = {
     "annual": Source("comp.funda", cols("""
         gvkey datadate fyear fyr sich naicsh
         at act che lct dlc dltt lt txp txditc pstk pstkrv pstkl ceq seq
-        sale revt cogs xsga xrd xad ib ni ebit oibdp nopi spi pi txt txfo txfed
+        sale revt cogs xsga xrd xad ib ni ebit oibdp nopi spi pi txt txfo txfed txdi
         dp dpc capx oancf fopt wcap invt rect ppent ppegt fatb fatl
         emp csho ajex prcc_f dvc dvt prstkc sstk dvpa scstkc
         dm dcvt cshrc dcpstk intan ivao ivst mib aco ao ap lco lo xint txdb

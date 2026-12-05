@@ -91,6 +91,22 @@ The eventual full raw download must include `--full-accounting-history` so
 `age` and organizational capital are not initialized from an arbitrarily
 truncated annual history. It does not alter the one-year transfer check.
 
+On 2026-12-05 the user completed the 1986 transfer check for all ten sources:
+80,888 monthly observations, 1,667,667 daily observations, 8,967 annual
+statements and 33,381 quarterly statements. A second run reused unchanged
+completed partitions and downloaded the expanded accounting field sets.
+These are raw-source counts, before applying the research universe/lag rules.
+
+Full staging covers the replication and the legacy-data update in one download:
+
+```bash
+python -u scripts/pull_wrds_raw.py --start-year 1950 --end-year 2024 --full-accounting-history
+```
+
+Run it in the configured Midway environment on an Internet-connected node.
+Feature computation and model estimation are separate Slurm tasks. The original
+test period remains 1987-2016; 2017-2024 must be reported as a separate update.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).
