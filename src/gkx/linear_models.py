@@ -21,12 +21,25 @@ class LinearFit:
     objective: float = np.nan
     stationarity: float = np.nan
 
-    def predict(self, x):
-        return np.asarray(x) @ self.coef + self.intercept
+    def predict(self, x, batch_size=32_768):
+        if not hasattr(x, "shape"):
+            x = np.asarray(x)
+        if len(x.shape) != 2 or x.shape[1] != len(self.coef) or batch_size < 1:
+            raise ValueError("Prediction design dimension or batch size is invalid.")
+        predicted = np.empty(x.shape[0])
+        for start in range(0, x.shape[0], batch_size):
+            predicted[start:start + batch_size] = (
+                np.asarray(x[start:start + batch_size]) @ self.coef + self.intercept)
+        if not np.isfinite(predicted).all():
+            raise ValueError("Nonfinite model forecasts.")
+        return predicted
 
 
 def validate_xy(x, y):
-    x, y = np.asanyarray(x), np.asarray(y, dtype=float)
+    # Keep lazy spline matrices/memmaps lazy; only individual batches become dense.
+    if not hasattr(x, "shape") or not hasattr(x, "__getitem__"):
+        x = np.asanyarray(x)
+    y = np.asarray(y, dtype=float)
     if x.ndim != 2 or y.ndim != 1 or x.shape[0] != len(y) or not len(y):
         raise ValueError("Require a nonempty N-by-P design and matching target vector.")
     if x.shape[1] == 0 or not np.isfinite(y).all():

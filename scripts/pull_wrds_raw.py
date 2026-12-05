@@ -25,6 +25,8 @@ def main():
     parser.add_argument("--start-year", type=int, default=1950)
     parser.add_argument("--end-year", type=int, default=2016)
     parser.add_argument("--fetch-size", type=int, default=20_000)
+    parser.add_argument("--full-accounting-history", action="store_true",
+                        help="Start annual statements at their first source year for age/orgcap initialization.")
     parser.add_argument("--output", type=Path, default=ROOT / "_data/wrds_raw")
     args = parser.parse_args()
     if not 1900 <= args.start_year <= args.end_year <= 2100:
@@ -44,7 +46,13 @@ def main():
                 raise ValueError(f"{name} ends at {latest}; cannot cover requested December {args.end_year}.")
         for name in dict.fromkeys(args.sources):
             source = SOURCES[name]
-            years = range(args.start_year, args.end_year + 1) if source.date_column else [None]
+            first_year = args.start_year
+            if name == "annual" and args.full_accounting_history:
+                earliest = inventory[name].get("earliest_date")
+                if not earliest:
+                    raise ValueError("Annual source start date must be known for full history extraction.")
+                first_year = min(first_year, int(earliest[:4]))
+            years = range(first_year, args.end_year + 1) if source.date_column else [None]
             for year in years:
                 started = time.monotonic()
                 label = f"year={year}" if year is not None else "snapshot"

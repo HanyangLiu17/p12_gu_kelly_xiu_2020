@@ -6,6 +6,9 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+MODEL_ORDER = ("OLS+H", "OLS-3+H", "PLS", "PCR", "ENet+H", "GLM+H", "RF",
+               "GBRT+H", "NN1", "NN2", "NN3", "NN4", "NN5")
+
 
 def oos_r2(actual, predicted):
     """Pool squared errors against a zero excess-return forecast; do not demean."""
@@ -94,15 +97,23 @@ def dm_test(monthly_loss_difference, nw_lags):
         covariance = float(u[lag:] @ u[:-lag]) / n
         long_run_variance += 2 * (1 - lag / (nw_lags + 1)) * covariance
     if long_run_variance <= np.finfo(float).eps * max(float(d @ d) / n, 1e-30):
-        return {"dm": np.nan, "p_value": np.nan, "mean_loss_difference": mean,
+        return {"dm": np.nan, "p_value": np.nan, "p_column_better": np.nan,
+                "p_row_better": np.nan, "mean_loss_difference": mean,
                 "n_months": n, "nw_lags": nw_lags, "status": "degenerate_variance"}
     statistic = mean / np.sqrt(long_run_variance / n)
     return {"dm": statistic, "p_value": float(2 * norm.sf(abs(statistic))),
+            "p_column_better": float(norm.sf(statistic)), "p_row_better": float(norm.cdf(statistic)),
             "mean_loss_difference": mean, "n_months": n, "nw_lags": nw_lags, "status": "ok"}
 
 
-def table3(predictions, nw_lags):
-    """Pairwise DM tests using monthly cross-sectional mean squared errors."""
+def table3(predictions, nw_lags, model_order=None, bonferroni_comparisons=None):
+    """Pairwise DM tests using monthly cross-sectional mean squared errors.
+
+    p_value/p_bonferroni are two-sided. paper_p_bonferroni is the one-sided
+    column-better test matching the paper's stated 2.64 critical value for 12
+    comparisons. These must not be confused in table formatting. Known paper
+    models retain the 12-comparison family even if only B outputs are supplied.
+    """
     p = align_predictions(predictions)
     p["squared_error"] = (p.y_true - p.y_pred) ** 2
     monthly = p.groupby(["target_month", "model"])["squared_error"].mean().unstack("model")
@@ -110,14 +121,33 @@ def table3(predictions, nw_lags):
     expected = pd.period_range(dates.min(), dates.max(), freq="M")
     if not dates.equals(expected):
         raise ValueError("Missing evaluation months; resolve the calendar before HAC inference.")
-    models = monthly.columns.tolist()
+    present = set(monthly.columns)
+    if len(present) < 2:
+        raise ValueError("Table 3 requires at least two models.")
+    if model_order is None:
+        models = [model for model in MODEL_ORDER if model in present]
+        models += sorted(present.difference(models))
+    else:
+        models = list(model_order)
+        if len(models) != len(set(models)) or set(models) != present:
+            raise ValueError("model_order must list every supplied model exactly once.")
+    comparisons = bonferroni_comparisons
+    if comparisons is None:
+        comparisons = 12 if present.issubset(MODEL_ORDER) else len(models) - 1
+    if not isinstance(comparisons, (int, np.integer)) or comparisons < len(models) - 1:
+        raise ValueError("Bonferroni comparison count must cover the supplied model family.")
     results = []
     for row_model, column_model in combinations(models, 2):
         result = dm_test(monthly[row_model] - monthly[column_model], nw_lags)
         result.update(row_model=row_model, column_model=column_model)
         result["p_bonferroni"] = (
-            min(1.0, result["p_value"] * (len(models) - 1))
+            min(1.0, result["p_value"] * comparisons)
             if np.isfinite(result["p_value"]) else np.nan
         )
+        result["paper_p_bonferroni"] = (
+            min(1.0, result["p_column_better"] * comparisons)
+            if np.isfinite(result["p_column_better"]) else np.nan
+        )
+        result["bonferroni_comparisons"] = comparisons
         results.append(result)
     return pd.DataFrame(results)

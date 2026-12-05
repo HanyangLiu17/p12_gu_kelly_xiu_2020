@@ -71,11 +71,25 @@ six-month/quarterly four-month information delays. The 94-field catalog follows
 Internet Appendix Table A.6. It does not imply all 94 formulas are implemented.
 Current Compustat data remain revised snapshots even after applying these lags.
 
-Formal B fitting, the complete A characteristic build, GLM spline construction,
+The GLM spline design uses lazy batches and frozen training means/scales, with
+whole-batch versus individual-observation checks to prevent validation/test
+recentering. Its explicit knot conventions follow the authors' simulation basis
+structure and the empirical knot count; they remain documented replication
+choices rather than a claim of access to unpublished empirical code.
+
+DM outputs distinguish two-sided p-values from the paper's stated one-sided
+Bonferroni convention (critical value approximately 2.64 for 12 comparisons).
+Paper model order and the 12-comparison family remain fixed for a B-only subset.
+
+Formal annual B fitting, the complete A characteristic build,
 the historical Table 5 portfolio construction, and empirical Tables 1/3/5 are
-still pending. Huber threshold calibration, spline conventions, scaling, and
+still pending. Huber threshold calibration, scaling, and
 unspecified grid/bandwidth choices must be recorded in the estimation protocol
 before results are examined. Passing checks is not an empirical replication.
+
+The eventual full raw download must include `--full-accounting-history` so
+`age` and organizational capital are not initialized from an arbitrarily
+truncated annual history. It does not alter the one-year transfer check.
 
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and

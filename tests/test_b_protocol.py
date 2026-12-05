@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from gkx.evaluation import align_predictions, dm_test, oos_r2, table1
+from gkx.evaluation import align_predictions, dm_test, oos_r2, table1, table3
 from gkx.splits import annual_split, split_manifest, validate_information_timing
 from gkx.portfolio_evaluation import aggregate_portfolio_predictions
 from gkx.wrds_sources import SOURCES
@@ -85,6 +85,21 @@ class ForecastProtocolTests(unittest.TestCase):
         weights.loc[1, "permno"] = 3
         with self.assertRaisesRegex(ValueError, "Missing stock predictions"):
             aggregate_portfolio_predictions(predictions, weights)
+
+    def test_paper_dm_order_and_one_sided_multiple_comparison_threshold(self):
+        from scipy.stats import norm
+        months = pd.period_range("1987-01", periods=6, freq="M").astype(str)
+        p = pd.DataFrame({"permno": [1] * 12, "target_month": list(months) * 2,
+                          "model": ["PLS"] * 6 + ["PCR"] * 6,
+                          "y_true": [0.] * 12,
+                          "y_pred": list(np.sqrt([1., 2., 1.5, 4., 2., 0.5])) + [0.] * 6})
+        result = table3(p, nw_lags=1).iloc[0]
+        self.assertEqual(result.row_model, "PLS")
+        self.assertEqual(result.column_model, "PCR")
+        self.assertGreater(result.dm, 0)
+        self.assertEqual(result.bonferroni_comparisons, 12)
+        self.assertAlmostEqual(result.paper_p_bonferroni, min(1., 12 * norm.sf(result.dm)))
+        self.assertAlmostEqual(norm.isf(.05 / 12), 2.638, places=3)
 
     def test_portfolio_weights_cannot_look_ahead(self):
         predictions = pd.DataFrame({

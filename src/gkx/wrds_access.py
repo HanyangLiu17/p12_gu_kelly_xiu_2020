@@ -56,7 +56,7 @@ def inspect_source(connection, source):
         # Source/table/column identifiers are checked-in constants, never CLI SQL.
         cursor.execute(f"SELECT {source.columns[0]} FROM {source.table} LIMIT 1")
         has_rows = cursor.fetchone() is not None
-        latest = None
+        latest, earliest = None, None
         if source.date_column:
             cursor.execute(
                 f"SELECT {source.date_column} FROM {source.table} "
@@ -65,5 +65,12 @@ def inspect_source(connection, source):
             )
             result = cursor.fetchone()
             latest = str(result[0]) if result else None
-        return {"table": source.table, "ok": has_rows, "latest_date": latest,
+            cursor.execute(
+                f"SELECT {source.date_column} FROM {source.table} "
+                f"WHERE {source.date_column} IS NOT NULL "
+                f"ORDER BY {source.date_column} ASC LIMIT 1"
+            )
+            result = cursor.fetchone()
+            earliest = str(result[0]) if result else None
+        return {"table": source.table, "ok": has_rows, "latest_date": latest, "earliest_date": earliest,
                 "column_types": {name: types[name] for name in source.columns}}
