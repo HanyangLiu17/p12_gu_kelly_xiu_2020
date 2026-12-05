@@ -239,6 +239,21 @@ hashes. If the specified market job has not completed, Slurm starts the panel
 job only after that market job succeeds. Completed immutable market outputs are
 reused even if SSH disconnects. The helper never resubmits the market job.
 
+After submission, `scripts/wait_data_jobs.py --market-job 64591768 --panel-job 64592402`
+only reads the existing tasks and saved results. It can be repeated after a
+disconnect and never submits another task. A separate
+`scripts/check_neural_resources.py` checks whether PyTorch is installed and
+whether a GPU resource request passes Slurm's **test-only** verification; it
+does not install packages or submit training.
+
+`training_inputs.py` prepares one private dense float32 design for the entire
+labeled history, shared by all 13 models and all annual splits. Chronological
+train/validation windows are contiguous read-only slices, avoiding a separate
+large input file per model/year. This excludes missing labels only from the
+supervised cache; test forecasts still cover all formation stocks. No fitted
+scaler, spline, component or coefficient is shared across future data. Formal
+annual fitting and Tables 1/3/5 remain pending.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).
