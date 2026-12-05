@@ -107,6 +107,37 @@ Run it in the configured Midway environment on an Internet-connected node.
 Feature computation and model estimation are separate Slurm tasks. The original
 test period remains 1987-2016; 2017-2024 must be reported as a separate update.
 
+After all raw transfers finish, stage the public macro/CPI snapshots and submit
+the offline raw-source audit from the Midway project directory:
+
+```bash
+python scripts/pull_public_predictors.py
+python scripts/submit_raw_audit.py
+```
+
+The submission helper verifies raw completeness first, checks Slurm resources,
+and submits one CPU audit job with 8 GB memory and a 30-minute time limit. It
+prints the job ID and log path. The audit reports aggregate counts, source-key
+duplicates, fiscal-period duplicates, currencies, and basic missingness under
+`_output/data_audit/`. It does not estimate a model, and never treats an audit of
+raw sources as a completed characteristic panel.
+
+The macro snapshot is linked directly from [Amit Goyal's data page](https://sites.google.com/view/agoyal145).
+Use monthly `Rfree` for realized excess returns and annualized `tbl` only as a
+predictor. The publicly available current workbook may differ from the original
+paper's vintage. Content hashes, retrieval times, and transformations are saved.
+CPI comes from [FRED's CPIAUCNS series](https://fred.stlouisfed.org/series/CPIAUCNS).
+Organizational-capital deflation uses the trailing 12-month CPI average ending
+in the firm's fiscal month, avoiding later calendar-year inflation information.
+This convention must be disclosed when comparing to a calendar-year deflator.
+
+The accounting module now implements own-firm annual/quarterly formulas. The
+monthly availability joins, industry adjustments, announcement-window variables,
+daily/weekly-market characteristics, and final complete-panel validation remain
+under construction. Operating profitability follows the original FF2015 BE
+denominator; it must not silently adopt the later French-library minority-interest
+revision. Formula tests are hand-calculated checks, not author-panel validation.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).
