@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--market-job", required=True)
     parser.add_argument("--panel-job", required=True)
+    parser.add_argument("--once", action="store_true", help="Print one progress snapshot without waiting.")
     args = parser.parse_args()
     jobs = {"market": args.market_job, "panel": args.panel_job}
     if not all(job.isdigit() for job in jobs.values()):
@@ -47,6 +48,8 @@ def main():
                     raise SystemExit("Market job ended without a completed report; send the error above. No jobs were resubmitted or cancelled.")
         if not active:
             break
+        if args.once:
+            return
         time.sleep(15)
     for stage, job in jobs.items():
         path = ROOT / f"_output/data_audit/{stage}-{job}.log"
