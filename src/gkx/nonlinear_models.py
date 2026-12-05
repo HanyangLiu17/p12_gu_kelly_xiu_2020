@@ -216,5 +216,3 @@ def fit_candidates(name, xt, yt, xv, yv, *, candidates=None, seed=32800, threads
     else:
         raise ValueError(f"Unknown nonlinear model: {name}")
     return best, best_parameters, scores
-
-

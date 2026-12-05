@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import uuid
 
 import pandas as pd
 import requests
@@ -51,13 +52,25 @@ def main():
                          args.start_month, args.end_month)
     cpi = fiscal_cpi(pd.read_csv(files["cpi"]))
     identity = json.dumps({"sources": sources, "start": args.start_month, "end": args.end_month,
-                           "transform_version": 1}, sort_keys=True).encode()
-    directory = output / ("prepared_" + hashlib.sha256(identity).hexdigest()[:20])
-    directory.mkdir(exist_ok=True)
+                           "transform_version": 2}, sort_keys=True).encode()
+    key = "prepared_" + hashlib.sha256(identity).hexdigest()[:20]
+    for candidate in sorted(output.glob(key+"*")):
+        metadata = candidate / "complete.json"
+        if metadata.exists():
+            previous = json.loads(metadata.read_text(encoding="utf-8"))
+            hashes = previous.get("prepared_sha256", {})
+            if set(hashes) != {"macro.parquet", "fiscal_cpi.parquet"}:
+                raise ValueError(f"Incomplete prepared snapshot metadata: {candidate}")
+            for name, sha in hashes.items():
+                if hashlib.sha256((candidate/name).read_bytes()).hexdigest() != sha:
+                    raise ValueError(f"Prepared public snapshot changed: {candidate/name}")
+            print(f"Prepared public predictors already present and verified: {candidate}")
+            return
+    directory = output / key
+    if directory.exists():
+        directory = output / (key+"_attempt_"+uuid.uuid4().hex[:12])
+    directory.mkdir()
     metadata = directory / "complete.json"
-    if metadata.exists():
-        print(f"Prepared public predictors already present: {directory}")
-        return
     # A failed earlier preparation is retained; exclusive writes prevent replacement.
     with (directory / "macro.parquet").open("xb") as stream:
         macro.to_parquet(stream, index=False)
@@ -66,6 +79,8 @@ def main():
     report = {"created_utc": datetime.now(timezone.utc).isoformat(), "sources": sources,
               "start_month": args.start_month, "end_month": args.end_month,
               "macro_rows": len(macro), "rfree_unit": "monthly decimal simple return",
+              "prepared_sha256": {name: hashlib.sha256((directory/name).read_bytes()).hexdigest()
+                                  for name in ["macro.parquet", "fiscal_cpi.parquet"]},
               "deflator": "trailing 12 monthly CPI values ending in fiscal period month"}
     with metadata.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)

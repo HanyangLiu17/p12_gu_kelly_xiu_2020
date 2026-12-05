@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,17 @@ def main():
             diagnostics[name] = result
             print(f"Audited {name}: {len(frame):,} source rows", flush=True)
         report["diagnostics"] = diagnostics
+        names = store.read("names")
+        names["namedt"], names["nameendt"] = pd.to_datetime(names.namedt), pd.to_datetime(names.nameendt)
+        listed = names.loc[names.exchcd.isin([1, 2, 3])].copy()
+        listed["sic2"] = np.floor(pd.to_numeric(listed.siccd, errors="coerce")/100)
+        report["sic2_from_effective_listed_name_intervals"] = {
+            label: sorted(int(code) for code in listed.loc[
+                (listed.namedt <= end) & (listed.nameendt >= begin), "sic2"].dropna().unique())
+            for label, begin, end in [("initial_training", "1957-03-01", "1974-12-31"),
+                                      ("original_sample", "1957-03-01", "2016-12-31"),
+                                      ("update_sample", "2017-01-01", "2024-12-31")]
+        }
         report["source_keys_unique"] = all(v["duplicate_key_rows"] == 0 and v["missing_key_rows"] == 0
                                             for v in diagnostics.values())
         report["fiscal_periods_unique"] = all(v.get("duplicate_fiscal_period_rows", 0) == 0 for v in diagnostics.values())
