@@ -98,7 +98,7 @@ def _regression(x, y, adjusted):
     return beta, residual, r2
 
 
-def weekly_market_features(weekly, stock_months, min_weeks=52, adjusted_price_delay=False):
+def weekly_market_features_reference(weekly, stock_months, min_weeks=52, adjusted_price_delay=False):
     """Three-year weekly CAPM beta, lagged-market idiovol, and price delay.
 
     Market returns are the cross-sectional equal-weight mean of raw CRSP stock
@@ -144,3 +144,81 @@ def weekly_market_features(weekly, stock_months, min_weeks=52, adjusted_price_de
                             row["pricedelay"] = 1-small[2]/full[2]
             results.append(row)
     return pd.DataFrame(results)
+
+
+def weekly_market_features(weekly, stock_months, min_weeks=52, adjusted_price_delay=False):
+    """Same dated regressions using per-stock prefix sufficient statistics.
+
+    Adapted from the team's reviewed market_features._weekly_regressions at
+    e2b1978d48ac1859ccf79903b5a8a407761dc6a6. Preserve this module's Saturday
+    weeks, equal-weight weekly stock market, calendar window and R2 convention.
+    Ill-conditioned windows fall back to direct least squares. The original
+    direct implementation is retained as an independent numerical check.
+    """
+    if min_weeks < 8:
+        raise ValueError("Too few weekly observations for the six-parameter regression.")
+    f = weekly.copy()
+    f["week_end"] = pd.to_datetime(f.week_end)
+    assert_unique(f, ["permno", "week_end"], "weekly stock")
+    requested = stock_months[["permno", "asof_month"]].copy().reset_index(drop=True)
+    requested["asof_month"] = pd.PeriodIndex(requested.asof_month, freq="M").astype(str)
+    assert_unique(requested, ["permno", "asof_month"], "weekly characteristic request")
+    names = ["beta", "betasq", "idiovol", "pricedelay"]
+    for name in names:
+        requested[name] = np.nan
+    requested["weekly_observations"] = 0
+    if f.empty or requested.empty:
+        return requested
+    if np.isinf(f.weekly_return.to_numpy(dtype=float)).any():
+        raise ValueError("Infinite weekly return.")
+    market = f.groupby("week_end").weekly_return.mean().sort_index()
+    market = market.reindex(pd.date_range(market.index.min(), market.index.max(), freq="W-SAT"))
+    predictors = pd.DataFrame({f"m{k}": market.shift(k) for k in range(5)})
+    f = f.merge(predictors, left_on="week_end", right_index=True, validate="many_to_one")
+    f = f.dropna(subset=["weekly_return", *predictors.columns]).sort_values(["permno", "week_end"])
+    groups = {key: group for key, group in f.groupby("permno", sort=False, observed=True)}
+    for stock, months in requested.groupby("permno", sort=False, observed=True):
+        group = groups.get(stock)
+        if group is None or group.empty:
+            continue
+        periods = pd.PeriodIndex(months.asof_month, freq="M")
+        weeks = group.week_end.to_numpy()
+        left = weeks.searchsorted((periods-35).start_time.to_numpy(), side="left")
+        right = weeks.searchsorted(periods.end_time.to_numpy(), side="right")
+        counts = right-left
+        requested.loc[months.index, "weekly_observations"] = counts
+        good = counts >= min_weeks
+        if not good.any():
+            continue
+        x = np.column_stack([np.ones(len(group)), group[list(predictors.columns)], group.weekly_return])
+        products = x[:, :, None]*x[:, None, :]
+        prefix = np.concatenate([np.zeros((1, 7, 7)), products.cumsum(axis=0)])
+        cross = prefix[right[good]]-prefix[left[good]]
+        n = counts[good].astype(float)
+        tss = cross[:, -1, -1]-cross[:, 0, -1]**2/n
+        indices = months.index[good]
+
+        def fit(k):
+            gram, xy = cross[:, :k, :k], cross[:, :k, -1]
+            stable = np.linalg.cond(gram) < 1e10
+            coef, sse, r2 = np.full((len(n), k), np.nan), np.full(len(n), np.nan), np.full(len(n), np.nan)
+            if stable.any():
+                coef[stable] = np.linalg.solve(gram[stable], xy[stable, :, None])[:, :, 0]
+                sse[stable] = np.maximum(cross[stable, -1, -1]-(xy[stable]*coef[stable]).sum(axis=1), 0)
+                fraction = sse[stable]/np.where(tss[stable] > 0, tss[stable], np.nan)
+                r2[stable] = 1-fraction*((n[stable]-1)/(n[stable]-k) if adjusted_price_delay else 1)
+            for position in np.flatnonzero(~stable):
+                lo, hi = left[good][position], right[good][position]
+                solved = _regression(x[lo:hi, 1:k], x[lo:hi, -1], adjusted_price_delay)
+                if solved is not None:
+                    coef[position], residual, r2[position] = solved
+                    sse[position] = residual@residual
+            return coef, sse, r2
+
+        small, _, small_r2 = fit(2)
+        _, full_sse, full_r2 = fit(6)
+        requested.loc[indices, "beta"] = small[:, 1]
+        requested.loc[indices, "betasq"] = small[:, 1]**2
+        requested.loc[indices, "idiovol"] = np.sqrt(full_sse/(n-1))
+        requested.loc[indices, "pricedelay"] = 1-small_r2/np.where(full_r2 > 0, full_r2, np.nan)
+    return requested

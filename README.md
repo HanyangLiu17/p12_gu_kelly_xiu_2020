@@ -68,7 +68,8 @@ The A building blocks check historical exchange membership without restricting
 share codes to 10/11, combine observed SIZ delisting returns exactly once, use
 exact calendar lags rather than previous observed rows, and enforce the annual
 six-month/quarterly four-month information delays. The 94-field catalog follows
-Internet Appendix Table A.6. It does not imply all 94 formulas are implemented.
+Internet Appendix Table A.6. All 94 components now have an integration entry;
+their full empirical build and validation are still pending.
 Current Compustat data remain revised snapshots even after applying these lags.
 
 The GLM spline design uses lazy batches and frozen training means/scales, with
@@ -185,6 +186,32 @@ and counts SIC codes only in actual eligible monthly observations. All share
 codes are retained. No currency is converted and no industry is removed to
 force 74 dummy columns. Currency treatment, industry design, the integrated
 94-characteristic panel and all formal model results remain pending.
+
+The offline market stage supports immutable, verified yearly resumption:
+
+```bash
+python scripts/submit_features.py market --wait
+```
+
+It requests one CPU and 24 GB for up to 12 hours. Daily data are summarized one
+year at a time; monthly momentum and weekly regressions retain their necessary
+warm-up history. Prefix sufficient statistics are checked against direct least
+squares, with a direct fallback for ill-conditioned regressions. Saturday-ended
+weekly CRSP stock averages follow the linked characteristic reference. An
+unfinished or changed output is never silently accepted as complete.
+
+`scripts/build_panel.py` integrates market features, dated statements, peer
+comparisons and observed announcement windows. It requires exact completed
+snapshots and an explicit currency policy; no choice is applied automatically.
+The implemented `usd_statements_only` option is available for review, and has
+not yet been selected for the empirical panel. Its tests retain foreign-reporting
+stocks while masking their accounting signals. CRSP event signals are independent
+of reporting currency. Next-month returns include observed delisting-only labels;
+next-month exchange, price or characteristic availability never filters known
+formation holdings. All formation stocks enter ranking before label availability
+is considered. Monthly pre-imputation coverage and unranked audit shards are
+saved separately from float32 model inputs. A missing monthly interval or an
+entirely unobserved characteristic prevents a model-ready completion report.
 
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and

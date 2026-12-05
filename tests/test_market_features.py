@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from gkx.market_features import daily_features, monthly_features, weekly_market_features, weekly_returns
+from gkx.market_features import (daily_features, monthly_features, weekly_market_features,
+                                weekly_market_features_reference, weekly_returns)
 
 
 class MarketFeatureTests(unittest.TestCase):
@@ -65,6 +66,21 @@ class MarketFeatureTests(unittest.TestCase):
         x = np.column_stack([np.ones(valid.sum()), market[valid]])
         expected = np.linalg.lstsq(x, 2*market[valid]+noise[valid], rcond=None)[0][1]
         self.assertAlmostEqual(before.beta.iloc[0], expected)
+
+    def test_prefix_regressions_match_direct_least_squares_with_missing_history(self):
+        rng = np.random.default_rng(328)
+        weeks = pd.date_range("1980-01-05", "1985-12-28", freq="W-SAT")
+        f = pd.DataFrame({"permno": np.repeat([1, 2, 3], len(weeks)),
+                          "week_end": list(weeks)*3, "weekly_return": rng.normal(0, .02, 3*len(weeks))})
+        f.loc[f.index[::17], "weekly_return"] = np.nan
+        f = f.loc[~((f.permno == 2) & f.week_end.between("1981-04-01", "1981-07-01"))]
+        requests = pd.DataFrame([(p, str(m)) for p in [1, 2, 3, 99]
+                                 for m in pd.period_range("1980-06", "1985-12", freq="6M")],
+                                columns=["permno", "asof_month"])
+        for adjusted in [False, True]:
+            fast = weekly_market_features(f, requests, adjusted_price_delay=adjusted)
+            direct = weekly_market_features_reference(f, requests, adjusted_price_delay=adjusted)
+            pd.testing.assert_frame_equal(fast, direct, check_exact=False, rtol=1e-8, atol=1e-10)
 
 
 if __name__ == "__main__":
