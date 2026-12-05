@@ -10,9 +10,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from gkx.evaluation import align_predictions, dm_test, oos_r2, table1
 from gkx.splits import annual_split, split_manifest, validate_information_timing
 from gkx.portfolio_evaluation import aggregate_portfolio_predictions
+from gkx.wrds_sources import SOURCES
 
 
 class ForecastProtocolTests(unittest.TestCase):
+    def test_raw_source_manifest_can_be_imported(self):
+        self.assertEqual(SOURCES['monthly'].table, 'crsp.msf')
+        self.assertEqual(SOURCES['links'].date_column, None)
+        self.assertNotIn('rdq', SOURCES['annual'].columns)
+
     def test_original_and_next_windows(self):
         first, second = annual_split(1987), annual_split(1988)
         self.assertEqual(first.train_end, "1974-12")

@@ -5,6 +5,8 @@ separately audited adapter before extending beyond the legacy table endpoint.
 Never multiply CIZ returns by legacy delisting returns a second time.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 
