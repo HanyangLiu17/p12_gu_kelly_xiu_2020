@@ -30,9 +30,30 @@ Midway login nodes provide Internet access; compute nodes do not. Separate
 network data staging from feature computation and estimation. Full estimation
 must run on compute nodes, after the complete raw-data rebuild is validated.
 
+On 2026-12-05 the user ran preflight on Midway Python 3.9.19: all ten source
+checks passed, and `finm32800`/`caslake` passed Slurm submission verification.
+Legacy CRSP monthly/daily returns and indexes end at 2024-12-31. Compustat's
+maximum fiscal period date is not a substitute for a verified information date.
+
 Legacy CRSP tables are used for the original replication. Do not silently label
 their endpoint as the latest available update, or splice CIZ returns into the
 replication without auditing the return/delisting and security-universe changes.
+
+Raw downloads use `scripts/pull_wrds_raw.py`. The first transfer check downloads
+one year without calculating characteristics or fitting a model:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/pull_wrds_raw.py --start-year 1986 --end-year 1986
+```
+
+Raw source files and JSON receipts are written under ignored `_data/wrds_raw/`.
+Reads are streamed through server-side cursors in batches of 20,000 rows. The
+schema comes from WRDS metadata so columns missing throughout an early batch
+remain numeric when values appear in a later batch. A completed receipt records
+the source, query, time range, row count, file size, and download time. Resume
+requires a matching query and verified file/footer. Interrupted parts are kept
+and are never treated as completed data. No raw file is automatically deleted
+or overwritten. The first transfer check is not the completed A panel.
 
 ## Team
 
