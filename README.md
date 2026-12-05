@@ -55,6 +55,32 @@ requires a matching query and verified file/footer. Interrupted parts are kept
 and are never treated as completed data. No raw file is automatically deleted
 or overwritten. The first transfer check is not the completed A panel.
 
+### Implementation checkpoints
+
+The credential-free checks cover the zero-benchmark forecast R-squared, monthly
+loss-based Newey-West DM statistic, signed bottom-up portfolio weights, Huber
+gradients and analytic penalized solutions, PCR versus an independent SVD
+regression, and PLS versus an independent library on unseen observations.
+Component estimators form training-only sufficient statistics in bounded batches;
+Huber fits use explicit clipping thresholds and raise on nonconvergence.
+
+The A building blocks check historical exchange membership without restricting
+share codes to 10/11, combine observed SIZ delisting returns exactly once, use
+exact calendar lags rather than previous observed rows, and enforce the annual
+six-month/quarterly four-month information delays. The 94-field catalog follows
+Internet Appendix Table A.6. It does not imply all 94 formulas are implemented.
+Current Compustat data remain revised snapshots even after applying these lags.
+
+Formal B fitting, the complete A characteristic build, GLM spline construction,
+the historical Table 5 portfolio construction, and empirical Tables 1/3/5 are
+still pending. Huber threshold calibration, spline conventions, scaling, and
+unspecified grid/bandwidth choices must be recorded in the estimation protocol
+before results are examined. Passing checks is not an empirical replication.
+
+Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
+[Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
+[authors' numerical-method code](https://github.com/xiubooth/ML_Codes).
+
 ## Team
 
 | Member | GitHub |

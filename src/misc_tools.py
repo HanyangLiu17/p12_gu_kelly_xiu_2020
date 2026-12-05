@@ -2,6 +2,8 @@
 (not specific to the current project)
 """
 
+from __future__ import annotations
+
 import datetime
 
 import matplotlib.dates as mdates

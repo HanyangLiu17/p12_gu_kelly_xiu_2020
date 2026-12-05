@@ -58,6 +58,8 @@ def annual_split(test_year, end_month=None):
 def split_manifest(end_month="2016-12"):
     """Describe every test year explicitly, including a potentially partial final year."""
     last = pd.Period(end_month, freq="M")
+    if pd.isna(last) or last < pd.Period("1987-01", freq="M"):
+        raise ValueError("End month must include the start of the out-of-sample evaluation.")
     return pd.DataFrame(
         [asdict(annual_split(year, last)) for year in range(1987, last.year + 1)]
     )

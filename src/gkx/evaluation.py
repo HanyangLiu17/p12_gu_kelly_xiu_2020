@@ -34,6 +34,7 @@ def align_predictions(predictions):
     keys = ["permno", "target_month"]
     if p.duplicated([*keys, "model"]).any():
         raise ValueError("Duplicate model/stock/month predictions.")
+    p[["y_true", "y_pred"]] = p[["y_true", "y_pred"]].apply(pd.to_numeric, errors="raise")
     if not np.isfinite(p[["y_true", "y_pred"]].to_numpy(dtype=float)).all():
         raise ValueError("Nonfinite prediction values.")
     counts = p.groupby(keys, observed=True)["model"].nunique()

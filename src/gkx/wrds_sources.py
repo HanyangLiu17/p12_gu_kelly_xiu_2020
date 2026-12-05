@@ -40,17 +40,17 @@ SOURCES = {
     """)),
     "sp500": Source("crsp.dsp500list", cols("permno start ending")),
     "annual": Source("comp.funda", cols("""
-        gvkey datadate fyear fyr sich
+        gvkey datadate fyear fyr sich naicsh
         at act che lct dlc dltt lt txp txditc pstk pstkrv pstkl ceq seq
         sale revt cogs xsga xrd xad ib ni ebit oibdp nopi spi pi txt txfo txfed
         dp dpc capx oancf fopt wcap invt rect ppent ppegt fatb fatl
-        emp csho ajex prcc_f dvc dvt prstkc sstk dvpa
-        dm dcvt cshrc dcpstk intan ivao ivst mib
+        emp csho ajex prcc_f dvc dvt prstkc sstk dvpa scstkc
+        dm dcvt cshrc dcpstk intan ivao ivst mib aco ao ap lco lo xint txdb
         indfmt datafmt popsrc consol curcd
     """), "datadate", "indfmt = 'INDL' AND datafmt = 'STD' AND popsrc = 'D' AND consol = 'C'"),
     "quarterly": Source("comp.fundq", cols("""
         gvkey datadate fyearq fqtr rdq atq actq cheq lctq dlcq dlttq
-        ceqq seqq saleq revtq cogsq xsgaq xrdq ibq niq dpq txtq ppentq
+        ceqq seqq pstkq ltq saleq revtq cogsq xsgaq xrdq ibq niq dpq txtq ppentq
         capxy oancfy cshoq prccq ajexq invtq rectq
         indfmt datafmt popsrc consol curcdq
     """), "datadate", "indfmt = 'INDL' AND datafmt = 'STD' AND popsrc = 'D' AND consol = 'C'"),
