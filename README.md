@@ -24,9 +24,12 @@ run-set. The real submission passed resource validation but returned
 `I/O error writing script/environment to file`. This is a submission-stage
 failure; model fitting has not started. The exact scheduler response is retained
 under `_output/model_scheduling/866c2507ee23d7f983a15fd0/`.
-Minimal batch/direct-allocation probes are the next diagnostic step; the
-completed WRDS panel and coverage outputs do not need to be rebuilt for this
-submission error.
+The completed WRDS panel and coverage outputs do not need to be rebuilt for
+this submission error.
+The minimal batch probe failed with the same I/O message, while direct
+allocation `64613726` successfully ran on `midway3-0199.rcc.local`. The user
+also verified `/usr/bin/tmux`. The current execution path therefore uses
+bounded `srun` allocations supervised from a detached tmux session.
 
 The parent snapshot contains 4,391,864 formations and is retained under
 `_data/panel_prepared/e9e417d3018796c43e505920/`. The corrected snapshot excludes
@@ -352,6 +355,46 @@ The actual QoS query reported `caslake` maximum submitted jobs of 1,000 and
 `gpu` maximum submitted jobs of 12. Full-history GPU expansion needs bounded
 submission scheduling after first-year resource validation; a large historical
 GPU array must not be submitted as though only running tasks counted.
+
+### Current direct-allocation workflow
+
+Use the configured CPU Python on the Midway login node:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/start_direct_pilot.py --panel-job 64604480
+```
+
+The launcher verifies the corrected panel, actual CUDA probe and frozen code,
+checks that previous batch attempts did not accept an input job, and starts
+a named detached tmux session. The login process only orchestrates work;
+shared-input preparation and every model fit run in Slurm compute allocations.
+The session continues after SSH disconnects. No old task or file is cancelled
+or removed.
+
+Shared inputs run first on one CPU with 24 GB and a two-hour limit. Model
+allocations retain the existing limits: CPU cases use 8 CPUs/64 GB/12 hours,
+and neural cases use 4 CPUs/32 GB/one GPU/12 hours. At most two CPU cases and
+one neural case are submitted at once. First-year training retains the full
+paper-range grids, ten neural members and the complete real-data sample.
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/show_direct_progress.py --panel-job 64604480
+```
+
+The progress snapshot reports the background session, allocated job IDs,
+matching case completions and bounded log tails. If a case fails, its lane
+stops starting additional cases while independent work already in progress can
+finish. Review the saved error and use `start_direct_pilot.py --resume` with the
+same panel/scope after resolving it. Worker attempts and logs remain intact;
+valid completed stages and immutable annual forecasts are reused. A shared
+case lock prevents simultaneous duplicate fits across the two launch methods.
+
+After all 13 first-year fits complete and resources are reviewed, the same
+launcher accepts `--full-history`. It streams cases through the bounded worker
+lanes across 1987-2024 rather than queuing 190 GPU array tasks. Existing 1987
+fits are reused. The older batch helper's `--full-history` option routes to this
+bounded launcher. Final Tables 1/3/5 still require all models and years to pass
+the separate artifact and evaluation checks.
 
 For one read-only progress snapshot, pass the shared-input job ID printed by
 the submission helper:

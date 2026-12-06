@@ -36,6 +36,13 @@ def main():
     parser.add_argument("--full-history", action="store_true", help="Use only after the first full-grid year is validated.")
     parser.add_argument("--recover-submission", action="store_true", help="Reconcile an interrupted submission against controller/accounting before retrying; retain all old records.")
     args = parser.parse_args()
+    if args.full_history:
+        command = [sys.executable, str(ROOT/"scripts/start_direct_pilot.py"), "--panel-job", args.panel_job, "--full-history"]
+        if args.recover_submission:
+            command.append("--resume")
+        print("Full history uses bounded direct allocations rather than a large GPU array.", flush=True)
+        subprocess.run(command, cwd=ROOT, check=True)
+        return
     panel_path, panel = one_matching((ROOT / "_data/panel_prepared").glob("*/panel_complete_*.json"),
         lambda r: str(r.get("slurm_job_id")) == args.panel_job and r.get("ready_for_model_fitting"), "ready panel for the specified job")
     expected = {name: file_sha256(ROOT/name) for name in ["requirements-neural-core.txt", "requirements-neural-gpu.txt"]}
