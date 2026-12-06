@@ -14,7 +14,9 @@
   "public_start_month": "1950-01",
   "public_end_month": "2024-12",
   "formation_eligibility": {
-    "status": "awaiting_user_confirmation",
+    "status": "approved",
+    "confirmed_date": "2026-12-05",
+    "confirmation_reference": "User confirmed in the project chat: 按这个方法重建",
     "policy": "exclude_reviewed_month_end_ended_issues",
     "parent_panel_identity": "e9e417d3018796c43e5059200a585c6a49966a3e1b9bbad74bd6ba1a2d418b48",
     "reviewed_input_job_id": "64602120",

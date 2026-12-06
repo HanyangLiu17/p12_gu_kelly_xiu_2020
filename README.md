@@ -354,7 +354,7 @@ initial training vocabulary remains 74 industries after a hypothetical
 exclusion. Counts by target period are 270 initial-training, 488 initial
 validation, 2,102 original-test and 353 update formations.
 
-**Proposed formation correction, awaiting user confirmation:** exclude only
+**Formation correction approved by the user on 2026-12-05:** exclude only
 these reviewed ended-issue episodes from the new next-month forecast universe,
 before industry comparisons, ranking and imputation. Preserve every raw file,
 the parent panel, prior formations and delisting-month realized returns. For
@@ -362,9 +362,8 @@ example, an issue ending in January retains its December-formation forecast
 and realized January return; it receives no new January-formation forecast for
 February. Future return availability is not an eligibility criterion.
 
-The prepared repair entry point is `scripts/submit_formation_repair.py`; it
-refuses to run while `formation_eligibility.status` is awaiting confirmation.
-Once explicitly approved, it locks source/implementation hashes, reuses the
+The approved repair entry point is `scripts/submit_formation_repair.py`. It
+locks source/implementation hashes, reuses the
 original market and own-statement caches and writes a new panel snapshot.
 Industry momentum, financial peer comparisons and monthly ranks/imputation are
 recomputed. The expected counts are 4,388,651 formations and 4,369,070 observed
@@ -372,6 +371,24 @@ outcomes. Completion requires unchanged retained outcomes, the same 74 industry
 codes and an independent check of the exact retained formation keys. These are
 expected repair counts, not a completed new-panel report. Existing blocked model
 jobs and their logs remain in place.
+
+From the configured Midway project directory, submit the approved repair once:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/submit_formation_repair.py --inputs-job 64602120
+```
+
+The printed `repair_panel_job_id` identifies the new panel build. Inspect it
+without resubmitting:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/submit_formation_repair.py --inputs-job 64602120 --status
+```
+
+Only after a completed report confirms readiness, submit the 13-model first
+year against that new panel job ID, using the `NEXT_AFTER_COMPLETION` command
+printed by the status helper. The original failed input job cannot authorize
+training on its parent panel.
 
 For the portfolio/transaction-cost handoff, join each model forecast to this
 exact panel by `permno` and `target_month`, retaining `asof_month`. `y_pred` and
