@@ -11,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from gkx.training_inputs import PanelSnapshot, build_supervised_inputs
+from gkx.formation_audit import validate_formation_history
 
 
 def main():
@@ -29,13 +30,15 @@ def main():
             raise ValueError(f"Expected one ready panel report for job {args.panel_job}; found {len(matches)}.")
         args.panel_report = matches[0]
     panel = PanelSnapshot(args.panel_report)
+    formation_audit = validate_formation_history(panel, ROOT)
     path = build_supervised_inputs(panel, ROOT / "_data/training_inputs", lambda message: print(message, flush=True))
     if os.environ.get("SLURM_JOB_ID"):
         stage = ROOT / "_output/training_inputs"
         stage.mkdir(parents=True, exist_ok=True)
         receipt = stage / f"job-{os.environ['SLURM_JOB_ID']}.json"
         with receipt.open("x", encoding="utf-8") as stream:
-            json.dump({"complete": True, "inputs_report": str(path), "panel_report": str(args.panel_report)}, stream, indent=2)
+            json.dump({"complete": True, "inputs_report": str(path), "panel_report": str(args.panel_report),
+                       "formation_audit": str(formation_audit)}, stream, indent=2)
     print(f"TRAINING_INPUTS_COMPLETED: {path}", flush=True)
 
 

@@ -303,6 +303,29 @@ validation dates, selected parameters, forecasts and checkpoint hashes. A
 failed run never receives a completed manifest. Unfinished files are retained;
 no earlier data or model output is removed or overwritten automatically.
 
+Shared-input preparation first performs a read-only month-end listing check
+against the CRSP daily trading calendar and the preserved monthly name/delisting
+records. Active status codes 100/150 are identified from the [CRSP data
+guide](https://www.crsp.org/crsp_pdf/crsp-us-stock-indexes-databases-data-descriptions-guide-crspaccess/).
+Ambiguous formation-month exits are reported for review before fitting.
+
+The streaming B evaluator accumulates squared-error sums, preserving the pooled
+zero-benchmark R-squared rather than averaging monthly R-squared values. Top and
+bottom capitalization cohorts use the complete formation universe before future
+labels are checked. Missing capitalization affects size cohorts only. Table 3
+uses the same common-stock monthly loss series for all methods. Table 5 uses
+dated S&P membership and 24 independent NYSE size/characteristic sorts, June
+classifications held July-June, monthly momentum sorts and signed FF-style
+factor weights. Missing held returns invalidate a portfolio month without
+changing its preknown weights. Published Table 5 has 12 model columns; the
+export also retains a separate all-13 version with the full OLS baseline.
+
+After all annual cases finish, `scripts/evaluate_b.py --panel-job 64592402`
+generates separate 1987-2016 replication and 2017-2024 update CSV tables,
+monthly loss/portfolio summaries and Newey-West bandwidth sensitivities. It
+refuses to generate a full-period table if any required year/model is missing,
+or if source/checkpoint identities or constituent samples differ.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).

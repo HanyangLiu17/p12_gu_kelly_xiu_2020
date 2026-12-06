@@ -39,6 +39,10 @@ def main():
     expected = {name: file_sha256(ROOT/name) for name in ["requirements-neural-core.txt", "requirements-neural-gpu.txt"]}
     environment_path, environment = one_matching((ROOT / "_data/environments").glob("gpu_*/complete.json"),
         lambda r: r.get("complete") and r.get("requirements_sha256") == expected, "completed matching GPU environment")
+    subprocess.run([environment["python_executable"], "-c",
+                    "import torch; torch.set_num_threads(1); p=torch.nn.Parameter(torch.ones(1)); "
+                    "o=torch.optim.Adam([p]); p.square().sum().backward(); o.step(); "
+                    "assert torch.isfinite(p).all(); print('CPU optimizer software check passed.')"], check=True)
     _, probe = one_matching((ROOT / "_output/neural_probe").glob("submission_*.json"),
         lambda r: r.get("environment_report") == str(environment_path), "GPU verification submission")
     # A failed/missing GPU check must be resolved before scheduling neural work.
@@ -67,6 +71,8 @@ def main():
             raise RuntimeError(f"Complete the first-year full-grid fits before all years. Missing models: {missing}")
     identity = {"panel_identity": panel["identity_sha256"], "years": years, "protocol_sha256": file_sha256(protocol),
                 "environment_report_sha256": file_sha256(environment_path),
+                "staging_code": {"formation_audit.py": file_sha256(ROOT / "src/gkx/formation_audit.py"),
+                                 "prepare_training_inputs.py": file_sha256(ROOT / "scripts/prepare_training_inputs.py")},
                 "code": {name: file_sha256(ROOT / "src/gkx" / name) for name in
                          ["annual_models.py", "model_runs.py", "training_inputs.py", "linear_models.py", "nonlinear_models.py", "spline_design.py"]}}
     directory = ROOT / "_output/model_scheduling" / signature(identity)[:24]

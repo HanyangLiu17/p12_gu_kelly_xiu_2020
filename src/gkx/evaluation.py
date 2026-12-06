@@ -49,22 +49,33 @@ def align_predictions(predictions):
 
 
 def table1(predictions, market_equity, size_count=1000):
-    """Evaluate common predictions for all, top-N, and bottom-N stocks each month."""
+    """Evaluate all and ex ante top/bottom cohorts, before missing-label filtering.
+
+    market_equity must include the full formation universe, including stocks
+    whose following return is unavailable. Missing capitalization excludes a
+    stock from size cohorts only; it may still enter the all-stock evaluation.
+    """
     p = align_predictions(predictions)
     keys = ["permno", "target_month"]
     equity = market_equity[[*keys, "market_equity_lag"]].copy()
+    if equity[keys].isna().any().any():
+        raise ValueError("Missing stock-month market-equity keys.")
     equity["target_month"] = pd.PeriodIndex(equity["target_month"], freq="M").astype(str)
     if equity.duplicated(keys).any():
         raise ValueError("Duplicate stock-month market equity.")
-    sample = p[keys].drop_duplicates().merge(equity, on=keys, how="left", validate="one_to_one")
-    if not np.isfinite(sample["market_equity_lag"]).all() or sample["market_equity_lag"].lt(0).any():
-        raise ValueError("Every evaluation stock-month needs valid beginning-of-period equity.")
-    if size_count < 1:
+    matched = p[keys].drop_duplicates().merge(equity[keys], on=keys, how="left", indicator=True, validate="one_to_one")
+    if matched._merge.ne("both").any():
+        raise ValueError("Every evaluation stock-month needs a formation market-equity record.")
+    equity["market_equity_lag"] = pd.to_numeric(equity.market_equity_lag, errors="raise")
+    if np.isinf(equity.market_equity_lag).any() or equity.market_equity_lag.lt(0).any():
+        raise ValueError("Invalid beginning-of-period equity.")
+    sample = equity.loc[equity.market_equity_lag.notna()].copy()
+    if not isinstance(size_count, (int, np.integer)) or size_count < 1:
         raise ValueError("size_count must be positive.")
     sample = sample.sort_values(["target_month", "market_equity_lag", "permno"])
     sample["from_bottom"] = sample.groupby("target_month").cumcount() + 1
     sample["from_top"] = sample.groupby("target_month").cumcount(ascending=False) + 1
-    p = p.merge(sample[[*keys, "from_top", "from_bottom"]], on=keys, validate="many_to_one")
+    p = p.merge(sample[[*keys, "from_top", "from_bottom"]], on=keys, how="left", validate="many_to_one")
     results = []
     for model, rows in p.groupby("model", sort=False):
         for label, mask in (
@@ -73,8 +84,13 @@ def table1(predictions, market_equity, size_count=1000):
             (f"Bottom {size_count}", rows["from_bottom"].le(size_count)),
         ):
             group = rows.loc[mask]
+            y, forecast = group.y_true.to_numpy(), group.y_pred.to_numpy()
+            squared_error = float((y-forecast)@(y-forecast))
+            benchmark_error = float(y@y)
             results.append({"model": model, "sample": label, "n": len(group),
-                            "r2": oos_r2(group.y_true, group.y_pred)})
+                            "sse": squared_error, "benchmark_sse": benchmark_error,
+                            "r2": 1-squared_error/benchmark_error if benchmark_error > 0 else np.nan,
+                            "status": "ok" if benchmark_error > 0 else "undefined_benchmark_or_no_labels"})
     return pd.DataFrame(results)
 
 
@@ -117,6 +133,13 @@ def table3(predictions, nw_lags, model_order=None, bonferroni_comparisons=None):
     p = align_predictions(predictions)
     p["squared_error"] = (p.y_true - p.y_pred) ** 2
     monthly = p.groupby(["target_month", "model"])["squared_error"].mean().unstack("model")
+    return table3_from_monthly_losses(monthly, nw_lags, model_order, bonferroni_comparisons)
+
+
+def table3_from_monthly_losses(monthly, nw_lags, model_order=None, bonferroni_comparisons=None):
+    """The same DM table from streaming cross-sectional mean-loss summaries."""
+    if monthly.index.has_duplicates or monthly.columns.has_duplicates or not np.isfinite(monthly.to_numpy()).all():
+        raise ValueError("Monthly loss summaries require unique months/models and finite values.")
     dates = pd.PeriodIndex(monthly.index, freq="M")
     expected = pd.period_range(dates.min(), dates.max(), freq="M")
     if not dates.equals(expected):

@@ -69,6 +69,20 @@ class ForecastProtocolTests(unittest.TestCase):
         self.assertGreater(result["dm"], 0)
         self.assertAlmostEqual(dm_test(-differences, 2)["dm"], -result["dm"])
 
+    def test_size_cohorts_do_not_replace_a_missing_future_label_with_another_stock(self):
+        predictions = pd.DataFrame({"permno": [1], "target_month": ["1987-01"], "model": ["a"],
+                                     "y_true": [1.], "y_pred": [0.]})
+        formation = pd.DataFrame({"permno": [1, 2], "target_month": ["1987-01"]*2,
+                                  "market_equity_lag": [10., 20.]})
+        result = table1(predictions, formation, size_count=1).set_index("sample")
+        self.assertEqual(result.loc["Top 1", "n"], 0)
+        self.assertTrue(np.isnan(result.loc["Top 1", "r2"]))
+        self.assertEqual(result.loc["Bottom 1", "n"], 1)
+        formation.loc[0, "market_equity_lag"] = np.nan
+        result = table1(predictions, formation, size_count=1).set_index("sample")
+        self.assertEqual(result.loc["All", "n"], 1)
+        self.assertEqual(result.loc["Bottom 1", "n"], 0)
+
     def test_signed_portfolio_weights(self):
         predictions = pd.DataFrame({
             "permno": [1, 2], "target_month": ["1987-01"] * 2,
