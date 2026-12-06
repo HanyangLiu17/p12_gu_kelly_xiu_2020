@@ -26,3 +26,16 @@ its annualized Treasury bill predictor is a different field. Predictor dates
 refer to the formation month and return labels to the following month. Source
 files, credentials, prepared panels and stock-level predictions stay outside
 version control; public tables should contain aggregates.
+
+The team approved excluding the 3,213 reviewed month-end ended-issue episodes
+from new next-month forecast formations. The original files and earlier holding
+returns remain intact, including delisting-month returns. A new panel must
+recompute cross-sectional predictors and ranks, preserve retained outcomes and
+pass an independent formation-key audit. Until the new completion report is
+available, revised row counts are expected counts rather than completed data.
+
+The coverage report exports stock-month-weighted availability before imputation,
+by target return year, frequency and characteristic. It retains eligible stocks
+with missing following returns in its denominator. Aggregate CSVs and PNG/SVG
+figures can be generated from the final checked panel; an entirely observed
+post-imputation matrix does not imply complete original characteristic coverage.

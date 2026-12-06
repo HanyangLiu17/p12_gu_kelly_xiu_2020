@@ -390,6 +390,23 @@ year against that new panel job ID, using the `NEXT_AFTER_COMPLETION` command
 printed by the status helper. The original failed input job cannot authorize
 training on its parent panel.
 
+After the corrected panel completes, generate the A coverage deliverables with
+that new job ID:
+
+```bash
+python scripts/report_panel_coverage.py --panel-job <repaired_panel_job_id>
+```
+
+This checks the final formation audit and reconciles coverage totals to the
+completed panel before exporting aggregate monthly/yearly and per-characteristic
+CSV tables plus PNG/SVG annual figures under ignored `_output/panel_coverage/`.
+Counts describe availability before imputation, including eligible stocks with
+missing following returns. Yearly rates pool stock-month counts; frequency
+averages also divide by the number of characteristics. They are not the share
+of stocks with every characteristic present. Dates identify target return
+years. A completion manifest records file hashes; stock identifiers and actual
+return values are not included in these exports.
+
 For the portfolio/transaction-cost handoff, join each model forecast to this
 exact panel by `permno` and `target_month`, retaining `asof_month`. `y_pred` and
 `y_true` are next-month excess simple returns in decimal units; the panel's
@@ -416,8 +433,8 @@ factor weights. Missing held returns invalidate a portfolio month without
 changing its preknown weights. Published Table 5 has 12 model columns; the
 export also retains a separate all-13 version with the full OLS baseline.
 
-After all annual cases finish, `scripts/evaluate_b.py --panel-job 64592402`
-generates separate 1987-2016 replication and 2017-2024 update CSV tables,
+After all annual cases finish, run `scripts/evaluate_b.py --panel-job <repaired_panel_job_id>`.
+It generates separate 1987-2016 replication and 2017-2024 update CSV tables,
 monthly loss/portfolio summaries and Newey-West bandwidth sensitivities. It
 refuses to generate a full-period table if any required year/model is missing,
 or if source/checkpoint identities or constituent samples differ.
