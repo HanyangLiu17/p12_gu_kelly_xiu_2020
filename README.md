@@ -11,6 +11,10 @@ No characteristic is entirely unobserved over the full sample. The completion
 report is under `_data/panel_prepared/e9e417d3018796c43e505920/`.
 Final formation-status checks precede formal training; no historical model
 performance or replication table has been reported yet.
+The first shared-input job stopped at this check with 3,213 flagged formations
+(about 0.073% of the panel). No model fit started. The actual CUDA/checkpoint
+probe passed. Review the formation dates and name histories before choosing a
+derived-panel treatment; the existing raw and prepared files remain intact.
 
 The `implement-b-and-wrds-panel` branch adds the B evaluation protocol and Midway
 source checks. The required workflow is to rebuild A from original WRDS data,
@@ -327,6 +331,21 @@ array `64602122` and neural array `64602124`; neural work additionally depends
 on actual GPU probe `64600920`. These are submission receipts, not evidence of
 successful data checks or completed fits. Its private run-set directory is
 `_output/model_scheduling/d3b4230f2727b06600823089/`.
+
+The GPU probe subsequently completed successfully. Shared-input job `64602120`
+failed at the formation-status audit, so both model arrays remain blocked by
+their failed dependency. Do not treat this as a model-convergence failure.
+For a read-only aggregate review of the saved cases:
+
+```bash
+python scripts/show_formation_review.py --inputs-job 64602120
+```
+
+This distinguishes dates before/on the final market trading day, checks the
+complete name history and reports any industry-vocabulary change under a
+hypothetical exclusion. Observed following returns are counted for diagnostics
+only, never used to choose eligibility. No sample filter is applied and no
+job is submitted or cancelled.
 
 For the portfolio/transaction-cost handoff, join each model forecast to this
 exact panel by `permno` and `target_month`, retaining `asof_month`. `y_pred` and
