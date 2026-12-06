@@ -322,6 +322,21 @@ receipts and a bounded log tail for unfinished work. It never submits or
 cancels a job. Progress counts are not final artifact validation; the evaluator
 separately verifies all model and forecast hashes before producing tables.
 
+The first complete 1987 run-set was submitted with input job `64602120`, CPU
+array `64602122` and neural array `64602124`; neural work additionally depends
+on actual GPU probe `64600920`. These are submission receipts, not evidence of
+successful data checks or completed fits. Its private run-set directory is
+`_output/model_scheduling/d3b4230f2727b06600823089/`.
+
+For the portfolio/transaction-cost handoff, join each model forecast to this
+exact panel by `permno` and `target_month`, retaining `asof_month`. `y_pred` and
+`y_true` are next-month excess simple returns in decimal units; the panel's
+`realized_return` is the corresponding total simple return and
+`realized_risk_free` is the monthly risk-free return. Use the total return to
+update holdings for return drift, and use `market_equity_lag` for the formation
+capitalization. Preserve missing outcomes through the join; never silently fill
+them with zero or add a second delisting-return adjustment.
+
 Shared-input preparation first performs a read-only month-end listing check
 against the CRSP daily trading calendar and the preserved monthly name/delisting
 records. Active status codes 100/150 are identified from the [CRSP data

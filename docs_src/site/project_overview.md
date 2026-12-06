@@ -2,7 +2,14 @@
 
 ## Empirical Asset Pricing via Machine Learning
 
-FINM 32800 replication and update of Gu, Kelly, and Xiu (2020), with a proposed data-availability stress-testing extension.
+FINM 32800 replication and update of Gu, Kelly, and Xiu (2020), with a
+transaction-cost extension chosen by the team. Test whether model complexity is
+associated with higher portfolio turnover, then evaluate profitability after
+charging a transparent cost per dollar traded.
+
+The original-WRDS panel build is complete through December 2024 target returns.
+The full 1987 test-year run has been submitted for all 13 models. Data and GPU
+checks precede estimation; completed empirical tables are still pending.
 
 | Section | Description |
 |---------|-------------|
@@ -21,7 +28,7 @@ project_overview/methodology
 
 ## To-Do
 
-- [ ] Define project goals and success criteria
+- [x] Define replication, sample-update and transaction-cost objectives
 - [ ] Set up data pipeline and validate outputs
 - [ ] Explore and document datasets
 - [ ] Build initial charts and notebooks
