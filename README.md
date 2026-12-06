@@ -14,6 +14,12 @@ episodes, and all retained realized returns match the parent panel. The actual
 CUDA/checkpoint probe also passed. Formal model-performance results and
 replication tables remain pending.
 
+Aggregate A coverage CSV tables and PNG/SVG figures were generated successfully
+from the corrected panel. The latest reported completion manifest is
+`_output/panel_coverage/20261206T073815Z_de65814a/complete.json`; an earlier export
+is retained. The attempted new model submission did not return a confirmed job
+ID, so its preserved submission journal must be reconciled before retrying.
+
 The parent snapshot contains 4,391,864 formations and is retained under
 `_data/panel_prepared/e9e417d3018796c43e505920/`. The corrected snapshot excludes
 only the 3,213 reviewed ended-issue formations from new next-month forecasts,
@@ -317,6 +323,27 @@ the exact panel/input/protocol/code identities, software versions, train and
 validation dates, selected parameters, forecasts and checkpoint hashes. A
 failed run never receives a completed manifest. Unfinished files are retained;
 no earlier data or model output is removed or overwritten automatically.
+
+Scheduler responses are saved in exclusive per-attempt JSON records, including
+stdout, stderr and return codes. A process lock prevents concurrent duplicate
+submissions without removing its lock file. If a submission was interrupted,
+use the explicit recovery option:
+
+```bash
+python scripts/submit_model_pilot.py --panel-job 64604480 --recover-submission
+```
+
+Recovery first checks the live controller, accounting history and existing
+receipts for the exact run-set. It reconciles an accepted job when identifiable;
+it permits a retry only after checking that no corresponding job was accepted.
+Unknown historical jobs or failed queries stop recovery. Original markers,
+responses and logs remain intact. The accounting query uses fields available
+on the user's Midway; its `sacct` does not support `StdOut`. No job is cancelled.
+
+The actual QoS query reported `caslake` maximum submitted jobs of 1,000 and
+`gpu` maximum submitted jobs of 12. Full-history GPU expansion needs bounded
+submission scheduling after first-year resource validation; a large historical
+GPU array must not be submitted as though only running tasks counted.
 
 For one read-only progress snapshot, pass the shared-input job ID printed by
 the submission helper:

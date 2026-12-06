@@ -16,6 +16,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from gkx.artifacts import file_sha256, signature
+from gkx.slurm_submission import submit_stage
 
 CPU_MODELS = ["OLS-3+H", "PLS", "PCR", "ENet+H", "OLS+H", "GLM+H", "RF", "GBRT+H"]
 GPU_MODELS = ["NN1", "NN2", "NN3", "NN4", "NN5"]
@@ -33,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panel-job", required=True)
     parser.add_argument("--full-history", action="store_true", help="Use only after the first full-grid year is validated.")
+    parser.add_argument("--recover-submission", action="store_true", help="Reconcile an interrupted submission against controller/accounting before retrying; retain all old records.")
     args = parser.parse_args()
     panel_path, panel = one_matching((ROOT / "_data/panel_prepared").glob("*/panel_complete_*.json"),
         lambda r: str(r.get("slurm_job_id")) == args.panel_job and r.get("ready_for_model_fitting"), "ready panel for the specified job")
@@ -83,23 +85,9 @@ def main():
         return
 
     def submit(stage, command):
-        completed = directory/f"{stage}_submitted.json"
-        started = directory/f"{stage}_started.json"
-        if completed.exists():
-            return json.loads(completed.read_text(encoding="utf-8"))["job_id"]
-        if started.exists():
-            raise RuntimeError(f"An interrupted {stage} submission requires review before retrying; no task resubmitted.")
-        subprocess.run([command[0], "--test-only", *command[1:]], cwd=ROOT, check=True)
-        with started.open("x", encoding="utf-8") as stream:
-            json.dump({"command": command, "created_utc": datetime.now(timezone.utc).isoformat()}, stream, indent=2)
-        result = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
-        job = result.stdout.strip().split(";", 1)[0]
-        if not job.isdigit():
-            raise ValueError(f"Unexpected Slurm response: {result.stdout}")
-        with completed.open("x", encoding="utf-8") as stream:
-            json.dump({"job_id": job, "stage": stage}, stream, indent=2)
-        print(f"Submitted {stage}: {job}", flush=True)
-        return job
+        names = {"inputs": "p12-model-inputs", "cpu": "p12-annual-cpu", "gpu": "p12-annual-gpu"}
+        return submit_stage(directory, stage, command, cwd=ROOT, job_name=names[stage], anchor_job=args.panel_job,
+                            recover=args.recover_submission, progress=lambda message: print(message, flush=True))
 
     inputs = submit("inputs", ["sbatch", "--parsable", f"--chdir={ROOT}", f"--output={directory}/inputs-%j.log",
                                 str(ROOT / "hpc/training_inputs.sbatch"), "--panel-report", str(panel_path)])
