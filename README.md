@@ -254,6 +254,25 @@ supervised cache; test forecasts still cover all formation stocks. No fitted
 scaler, spline, component or coefficient is shared across future data. Formal
 annual fitting and Tables 1/3/5 remain pending.
 
+The user verified GPU request eligibility on 2026-12-05; the existing data
+environment does not contain PyTorch. `scripts/setup_neural_gpu.py` creates an
+independent environment under ignored `_data/environments/`, preserving the
+existing WRDS/data environment and earlier attempts. It pins the verified
+Midway numeric versions and uses the [official PyTorch 2.5.1 CUDA 11.8 wheel
+source](https://pytorch.org/get-started/previous-versions/#v251). Installation
+requires Internet on the login node. The helper submits one 10-minute GPU
+fixture check and records its job; repeating the helper reuses the environment
+and reports that job instead of submitting another. Actual CUDA execution and
+portable-checkpoint replay must succeed before formal GPU neural estimation.
+
+`config/estimation_protocol.json` records tuning, scaling, Huber calibration,
+component grids and DM bandwidth choices before formal results. Choices not
+fully specified by the paper are explicitly identified. `annual_models.py`
+fits coefficients on training observations alone and uses validation MSE to
+select; validation is never pooled back into estimation. All formal neural
+calls retain ten ensemble members. The annual kernels have numerical checks;
+historical annual model jobs and Tables 1/3/5 remain pending.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).

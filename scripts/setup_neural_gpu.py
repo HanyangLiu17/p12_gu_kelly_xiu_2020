@@ -1,0 +1,98 @@
+"""Prepare a separate CUDA environment on an Internet-connected login node.
+
+Retain existing environments, including unsuccessful attempts. Reuse only a
+completed matching environment. Submit one short allocated-hardware fixture
+check; no empirical model or research data enters that check.
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECK = ("import json,sys,numpy,pandas,scipy,sklearn,pyarrow,torch; "
+         "torch.from_numpy(numpy.ones((2,2),dtype='float32')); "
+         "print(json.dumps(dict(python=sys.version.split()[0],torch=torch.__version__,cuda=torch.version.cuda,"
+         "numpy=numpy.__version__,pandas=pandas.__version__,scipy=scipy.__version__,"
+         "sklearn=sklearn.__version__,pyarrow=pyarrow.__version__)))")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prepare-only", action="store_true")
+    args = parser.parse_args()
+    if os.name != "posix" or sys.version_info[:2] != (3, 9):
+        raise RuntimeError("Run with the verified Midway Python 3.9 environment on the login node.")
+    os.umask(0o077)
+    requirements = {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
+                    for name in ["requirements-neural-core.txt", "requirements-neural-gpu.txt"]}
+    parent = ROOT / "_data/environments"
+    parent.mkdir(parents=True, exist_ok=True)
+    matches = []
+    for path in parent.glob("gpu_*/complete.json"):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if value.get("requirements_sha256") == requirements and value.get("complete"):
+            matches.append((path, value))
+    if len(matches) > 1:
+        raise ValueError("Multiple completed GPU environments require explicit review.")
+    if matches:
+        environment_report, metadata = matches[0]
+        python = Path(metadata["python_executable"])
+        versions = json.loads(subprocess.check_output([str(python), "-c", CHECK], text=True))
+        if versions != metadata["versions"]:
+            raise ValueError("Completed GPU environment package versions changed.")
+        print(f"Verified existing independent CUDA environment: {python}", flush=True)
+    else:
+        if shutil.disk_usage(parent).free < 8*2**30:
+            raise OSError("Need at least 8 GiB free for the independent CUDA environment.")
+        directory = parent / ("gpu_"+uuid.uuid4().hex[:16])
+        directory.mkdir()
+        subprocess.run([sys.executable, "-m", "venv", str(directory)], check=True)
+        python = directory / "bin/python"
+        for name in requirements:
+            subprocess.run([str(python), "-m", "pip", "install", "--no-cache-dir", "--only-binary=:all:",
+                            "-r", str(ROOT/name)], cwd=ROOT, check=True)
+        versions = json.loads(subprocess.check_output([str(python), "-c", CHECK], text=True))
+        if versions["torch"] != "2.5.1+cu118" or versions["cuda"] != "11.8":
+            raise ValueError("Installed CUDA/PyTorch version differs from the fixed environment.")
+        metadata = {"complete": True, "created_utc": datetime.now(timezone.utc).isoformat(),
+                    "requirements_sha256": requirements, "python_executable": str(python), "versions": versions}
+        environment_report = directory / "complete.json"
+        with environment_report.open("x", encoding="utf-8") as stream:
+            json.dump(metadata, stream, indent=2)
+        print(json.dumps(metadata, indent=2), flush=True)
+    print(f"NEURAL_ENVIRONMENT_COMPLETED: {environment_report}", flush=True)
+    if args.prepare_only:
+        return
+    logs = ROOT / "_output/neural_probe"
+    logs.mkdir(parents=True, exist_ok=True)
+    # A saved submission record prevents accidental repeat GPU fixture jobs.
+    for receipt in logs.glob("submission_*.json"):
+        submitted = json.loads(receipt.read_text(encoding="utf-8"))
+        if submitted.get("environment_report") == str(environment_report):
+            print(f"Existing GPU fixture job: {submitted['job_id']}\nLog: {submitted['log']}", flush=True)
+            return
+    command = ["sbatch", "--parsable", f"--chdir={ROOT}", f"--output={logs}/gpu-%j.log",
+               str(ROOT / "hpc/neural_probe.sbatch"), str(python)]
+    subprocess.run([command[0], "--test-only", *command[1:]], cwd=ROOT, check=True)
+    result = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
+    job = result.stdout.strip().split(";", 1)[0]
+    if not job.isdigit():
+        raise ValueError(f"Unexpected Slurm response: {result.stdout}")
+    receipt = {"environment_report": str(environment_report), "job_id": job, "log": str(logs/f"gpu-{job}.log")}
+    with (logs/f"submission_{uuid.uuid4().hex}.json").open("x", encoding="utf-8") as stream:
+        json.dump(receipt, stream, indent=2)
+    print(f"Submitted GPU fixture job: {job}\nLog: {receipt['log']}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
