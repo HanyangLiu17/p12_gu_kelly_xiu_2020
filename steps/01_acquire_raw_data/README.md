@@ -48,6 +48,14 @@ Data access remains subject to the corresponding source permissions. Store licen
 
 The implementation resolves paths through `DATA_DIR` or an isolated `--root`.
 
+### Team-reported existing location
+
+On 2026-12-05, the team supplied a Midway source-input directory. The exact location is omitted from this public record and should be shared through the authorized team handoff.
+
+This is a filesystem location on Midway, not a web URL. Actual contents, file hashes, coverage, and teammate read access have not yet been checked in this record.
+
+The team also reported that the update is not yet available. Clarify whether this refers to raw inputs, the prepared panel, or model/backtest outputs, and record the actual last available month. This statement does not establish the current files' coverage dates.
+
 | Location | Expected contents |
 | --- | --- |
 | `<DATA_DIR>/inputs/`, or explicit `--inputs` | Public-source downloads and supplied inputs |
@@ -85,7 +93,7 @@ Fill this table with the actual run's evidence. A file name in the source code i
 | --- | --- |
 | Reference implementation | Pinned Jiarui commit linked above |
 | Actual run code commit and environment | Pending |
-| Real source-input directory and authorized access | Pending |
+| Real source-input directory and authorized access | Location supplied by the team; exact path omitted from the public record. Contents and read access pending verification. |
 | Real snapshot manifest and manifest hash | Pending |
 | Source coverage and raw row-count inventory | Pending |
 | Raw/public file-hash verification report | Pending |
