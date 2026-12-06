@@ -19,6 +19,14 @@ from the corrected panel. The latest reported completion manifest is
 `_output/panel_coverage/20261206T073815Z_de65814a/complete.json`; an earlier export
 is retained. The attempted new model submission did not return a confirmed job
 ID, so its preserved submission journal must be reconciled before retrying.
+Recovery subsequently confirmed that no input task had been accepted for this
+run-set. The real submission passed resource validation but returned
+`I/O error writing script/environment to file`. This is a submission-stage
+failure; model fitting has not started. The exact scheduler response is retained
+under `_output/model_scheduling/866c2507ee23d7f983a15fd0/`.
+Minimal batch/direct-allocation probes are the next diagnostic step; the
+completed WRDS panel and coverage outputs do not need to be rebuilt for this
+submission error.
 
 The parent snapshot contains 4,391,864 formations and is retained under
 `_data/panel_prepared/e9e417d3018796c43e505920/`. The corrected snapshot excludes
