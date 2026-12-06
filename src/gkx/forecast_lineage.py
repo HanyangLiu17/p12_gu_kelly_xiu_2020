@@ -49,4 +49,3 @@ def verify_forecast(path, report):
     for name, expected in report["files_sha256"].items():
         if Path(name).name != name or file_sha256(Path(path).parent/name) != expected:
             raise ValueError(f"Annual model artifact changed: {Path(path).parent/name}")
-
