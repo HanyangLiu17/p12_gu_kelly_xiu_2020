@@ -26,7 +26,7 @@ CHECK = ("import json,sys,importlib.metadata,numpy,pandas,scipy,sklearn,pyarrow,
          "sklearn=sklearn.__version__,pyarrow=pyarrow.__version__)))")
 
 
-def bootstrap_empty_environment(directory):
+def bootstrap_empty_environment(directory, log_stream=None):
     """Install modern pip into a new pipless environment, without an uninstall.
 
     The base environment's old pip only downloads the unambiguous 'pip' package
@@ -36,7 +36,8 @@ def bootstrap_empty_environment(directory):
     directory = Path(directory)
     if any(directory.iterdir()):
         raise ValueError("Bootstrap requires a new empty environment directory.")
-    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(directory)], check=True)
+    output = {"stdout": log_stream, "stderr": subprocess.STDOUT if log_stream is not None else None}
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(directory)], check=True, **output)
     python = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     site = Path(subprocess.check_output([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True).strip())
     if not site.resolve().is_relative_to(directory.resolve()):
@@ -44,7 +45,7 @@ def bootstrap_empty_environment(directory):
     if any(site.iterdir()):
         raise ValueError("The new environment's package directory must be empty.")
     subprocess.run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--no-deps", "--only-binary=:all:",
-                    "--target", str(site), "pip==25.3"], check=True)
+                    "--target", str(site), "pip==25.3"], check=True, **output)
     version = subprocess.check_output([str(python), "-c", "import pip; print(pip.__version__)"], text=True).strip()
     if version != "25.3":
         raise ValueError("Modern pip bootstrap did not produce version 25.3.")
@@ -81,10 +82,21 @@ def main():
             raise OSError("Need at least 8 GiB free for the independent CUDA environment.")
         directory = parent / ("gpu_"+uuid.uuid4().hex[:16])
         directory.mkdir()
-        python = bootstrap_empty_environment(directory)
-        for name in requirements:
-            subprocess.run([str(python), "-m", "pip", "install", "--no-cache-dir", "--only-binary=:all:",
-                            "-r", str(ROOT/name)], cwd=ROOT, check=True)
+        logs = ROOT / "_output/environment_setup"
+        logs.mkdir(parents=True, exist_ok=True)
+        install_log = logs / f"{directory.name}.log"
+        print(f"Preparing a new independent GPU environment. Installation log: {install_log}", flush=True)
+        try:
+            with install_log.open("x", encoding="utf-8") as stream:
+                python = bootstrap_empty_environment(directory, stream)
+                print("Verified pip 25.3 in the new environment.", flush=True)
+                for name in requirements:
+                    print(f"Installing {name} ...", flush=True)
+                    subprocess.run([str(python), "-m", "pip", "install", "--no-cache-dir", "--only-binary=:all:",
+                                    "-r", str(ROOT/name)], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        except subprocess.CalledProcessError:
+            print("\n".join(install_log.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]), flush=True)
+            raise
         versions = json.loads(subprocess.check_output([str(python), "-c", CHECK], text=True))
         if versions["torch"] != "2.5.1+cu118" or versions["cuda"] != "11.8" or versions["pip"] != "25.3":
             raise ValueError("Installed CUDA/PyTorch version differs from the fixed environment.")
