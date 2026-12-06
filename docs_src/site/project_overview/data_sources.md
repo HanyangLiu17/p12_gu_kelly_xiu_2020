@@ -31,8 +31,10 @@ The team approved excluding the 3,213 reviewed month-end ended-issue episodes
 from new next-month forecast formations. The original files and earlier holding
 returns remain intact, including delisting-month returns. A new panel must
 recompute cross-sectional predictors and ranks, preserve retained outcomes and
-pass an independent formation-key audit. Until the new completion report is
-available, revised row counts are expected counts rather than completed data.
+pass an independent formation-key audit. Repair job `64604480` completed with
+4,388,651 formation stock-months and 4,369,070 observed following returns; all
+retained outcomes were preserved and the formation audit passed with zero
+unresolved episodes. The industry vocabulary remains 74 categories.
 
 The coverage report exports stock-month-weighted availability before imputation,
 by target return year, frequency and characteristic. It retains eligible stocks

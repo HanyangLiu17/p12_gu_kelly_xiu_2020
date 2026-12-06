@@ -13,6 +13,6 @@ performance and model rankings. These are research questions; the direction of
 the relationships is not assumed. Record the instructor-agreed extension scope
 and consultation date in the README.
 
-The original-source characteristic panel has completed its structural build.
-Final data checks and first-year model jobs are in progress; empirical
-prediction-performance tables have not yet been produced.
+The corrected original-source characteristic panel and its final formation
+checks have completed. Full-grid annual model fitting is the next stage;
+empirical prediction-performance tables have not yet been produced.

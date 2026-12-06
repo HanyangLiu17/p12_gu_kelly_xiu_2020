@@ -7,9 +7,10 @@ transaction-cost extension chosen by the team. Test whether model complexity is
 associated with higher portfolio turnover, then evaluate profitability after
 charging a transparent cost per dollar traded.
 
-The original-WRDS panel build is complete through December 2024 target returns.
-The full 1987 test-year run has been submitted for all 13 models. Data and GPU
-checks precede estimation; completed empirical tables are still pending.
+The corrected original-WRDS panel is complete through December 2024 target
+returns, and its final formation check and the actual GPU probe have passed.
+The next stage runs the full 1987 test year for all 13 models before expanding
+to the full sample. Completed empirical tables are still pending.
 
 | Section | Description |
 |---------|-------------|

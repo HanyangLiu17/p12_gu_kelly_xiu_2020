@@ -4,17 +4,21 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 **Status: implementation in progress. Replication results are not yet available.**
 
-The original-WRDS panel build completed on Midway: 4,391,864 formation stock-months,
+The corrected original-WRDS panel completed on Midway: 4,388,651 formation stock-months,
 4,369,070 observed next-month outcomes, 94 characteristics, 74 frozen industry
 columns and a 920-input design, covering target returns from 1957-03 to 2024-12.
 No characteristic is entirely unobserved over the full sample. The completion
-report is under `_data/panel_prepared/e9e417d3018796c43e505920/`.
-Final formation-status checks precede formal training; no historical model
-performance or replication table has been reported yet.
-The first shared-input job stopped at this check with 3,213 flagged formations
-(about 0.073% of the panel). No model fit started. The actual CUDA/checkpoint
-probe passed. Review the formation dates and name histories before choosing a
-derived-panel treatment; the existing raw and prepared files remain intact.
+report is under `_data/panel_prepared/12b85f18ad1f0061b1015238/`, from job
+`64604480`. The independent formation audit passed with zero unresolved
+episodes, and all retained realized returns match the parent panel. The actual
+CUDA/checkpoint probe also passed. Formal model-performance results and
+replication tables remain pending.
+
+The parent snapshot contains 4,391,864 formations and is retained under
+`_data/panel_prepared/e9e417d3018796c43e505920/`. The corrected snapshot excludes
+only the 3,213 reviewed ended-issue formations from new next-month forecasts,
+as explicitly approved by the user. Original files, earlier formations and
+delisting-month outcomes remain intact.
 
 The `implement-b-and-wrds-panel` branch adds the B evaluation protocol and Midway
 source checks. The required workflow is to rebuild A from original WRDS data,
@@ -81,7 +85,7 @@ share codes to 10/11, combine observed SIZ delisting returns exactly once, use
 exact calendar lags rather than previous observed rows, and enforce the annual
 six-month/quarterly four-month information delays. The 94-field catalog follows
 Internet Appendix Table A.6. All 94 components have an integration entry and the
-empirical panel is built; the final data-quality gate precedes B training.
+corrected empirical panel is built and its formation-status gate has passed.
 Current Compustat data remain revised snapshots even after applying these lags.
 
 The GLM spline design uses lazy batches and frozen training means/scales, with
@@ -147,8 +151,8 @@ This convention must be disclosed when comparing to a calendar-year deflator.
 The accounting module implements own-firm annual/quarterly formulas. Dated CCM
 joins, industry comparisons, announcement windows, monthly momentum, daily
 liquidity/volatility, and weekly-market regressions have numerical checks. The
-integrated full panel has completed; month-end formation-status checks precede
-formal training.
+integrated full panel and independent month-end formation-status checks have
+completed. The first full-grid annual model run is the next stage.
 Operating profitability follows the original FF2015 BE
 denominator; it must not silently adopt the later French-library minority-interest
 revision. Formula tests are hand-calculated checks, not author-panel validation.
@@ -299,8 +303,8 @@ select; validation is never pooled back into estimation. All formal neural
 calls retain ten ensemble members. The annual kernels have numerical checks;
 historical annual model jobs and Tables 1/3/5 remain pending.
 
-Once the A panel completion report is ready and the independent neural
-environment has been staged, `scripts/submit_model_pilot.py --panel-job 64592402`
+With the corrected panel and independent neural environment ready,
+`scripts/submit_model_pilot.py --panel-job 64604480`
 schedules the full 1987 test year for all 13 models. The CPU array uses two
 concurrent eight-CPU jobs; the GPU array uses one four-CPU/one-GPU job at a time.
 Shared input creation must succeed first; GPU fits additionally wait for the
@@ -366,11 +370,12 @@ The approved repair entry point is `scripts/submit_formation_repair.py`. It
 locks source/implementation hashes, reuses the
 original market and own-statement caches and writes a new panel snapshot.
 Industry momentum, financial peer comparisons and monthly ranks/imputation are
-recomputed. The expected counts are 4,388,651 formations and 4,369,070 observed
-outcomes. Completion requires unchanged retained outcomes, the same 74 industry
-codes and an independent check of the exact retained formation keys. These are
-expected repair counts, not a completed new-panel report. Existing blocked model
-jobs and their logs remain in place.
+recomputed. Repair job `64604480` completed with 4,388,651 formations and
+4,369,070 observed outcomes. It verified unchanged retained outcomes and the
+same 74 industry codes. The independent exact-formation-key audit passed with
+zero unresolved episodes. Its completion report is
+`_data/panel_prepared/12b85f18ad1f0061b1015238/panel_complete_51e68f89fde34fc896d82b68568923ba.json`.
+Existing blocked model jobs and their logs remain in place.
 
 From the configured Midway project directory, submit the approved repair once:
 
@@ -390,11 +395,10 @@ year against that new panel job ID, using the `NEXT_AFTER_COMPLETION` command
 printed by the status helper. The original failed input job cannot authorize
 training on its parent panel.
 
-After the corrected panel completes, generate the A coverage deliverables with
-that new job ID:
+Generate the A coverage deliverables from the corrected completed panel:
 
 ```bash
-python scripts/report_panel_coverage.py --panel-job <repaired_panel_job_id>
+python scripts/report_panel_coverage.py --panel-job 64604480
 ```
 
 This checks the final formation audit and reconciles coverage totals to the
@@ -433,7 +437,7 @@ factor weights. Missing held returns invalidate a portfolio month without
 changing its preknown weights. Published Table 5 has 12 model columns; the
 export also retains a separate all-13 version with the full OLS baseline.
 
-After all annual cases finish, run `scripts/evaluate_b.py --panel-job <repaired_panel_job_id>`.
+After all annual cases finish, run `scripts/evaluate_b.py --panel-job 64604480`.
 It generates separate 1987-2016 replication and 2017-2024 update CSV tables,
 monthly loss/portfolio summaries and Newey-West bandwidth sensitivities. It
 refuses to generate a full-period table if any required year/model is missing,
