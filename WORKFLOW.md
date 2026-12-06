@@ -6,6 +6,10 @@ This project uses stock characteristics and macroeconomic information to predict
 
 This document is the team's execution roadmap. Check an item only when its required outputs and validation records are available. Implementation code or a synthetic-data demonstration alone does not establish a completed historical replication.
 
+## Progress and completion
+
+Use the [Project Progress and Completion Record](PROJECT_STATUS.md) for the status, owner, evidence, and review record of each step. Each step has its own linked section. Update this record as work progresses; code pushes and CI results do not automatically mark a stage complete.
+
 ## Before starting: agree on a shared version
 
 - Confirm the working code branch, data snapshot, and analysis configuration.
