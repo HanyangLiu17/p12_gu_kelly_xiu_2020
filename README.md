@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-Project roadmap: [七步项目工作流程（中文）](WORKFLOW.md) — inputs, outputs, handoffs, and completion checks for each stage.
+Project roadmap: [Seven-step project workflow](WORKFLOW.md) - inputs, outputs, handoffs, and completion checks for each stage.
 
 **Status: initial project scaffold. Replication results are not yet available.**
 

@@ -1,166 +1,166 @@
-# P12 项目工作流程（七步）
+# P12 Project Workflow: Seven Steps
 
-本项目要完成：用股票和宏观数据预测下个月的股票收益，评价预测和投资组合表现，复现 Gu、Kelly、Xiu 的指定结果，并完成样本更新和约定的 extension。
+This project uses stock characteristics and macroeconomic information to predict next-month stock returns, evaluates forecasts and investment portfolios, reproduces the assigned exhibits from Gu, Kelly, and Xiu, and delivers a sample update and an agreed extension.
 
-**获取数据 → 构造并验证特征 → 训练模型 → 生成预测 → 评价预测和投资组合 → 更新与扩展 → 生成报告和网站**
+**Acquire data -> construct and validate features -> train models -> generate forecasts -> evaluate forecasts and portfolios -> update and extend -> publish the report and site**
 
-这是团队执行路线图。下列检查框代表验收项；只有真实产物和验证记录齐备后才勾选，已有代码或模拟数据演示本身不代表历史复现完成。
+This document is the team's execution roadmap. Check an item only when its required outputs and validation records are available. Implementation code or a synthetic-data demonstration alone does not establish a completed historical replication.
 
-## 开始前：统一工作版本
+## Before starting: agree on a shared version
 
-- 确认共同使用的代码分支、数据快照和分析配置。
-- 每一步明确一位负责人和一位审核人；可以按模块协作，不要求固定为 A/B/C/D。
-- 在运行前检查已有任务和完成记录，复用同一版本已完成的计算。
-- 当前实现可从 [真实数据与正式训练分支](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/tree/implement-b-and-wrds-panel) 和 [模型、回测与发布流程分支](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/tree/jiarui/gkx-replication-v3) 查看。整合时核对数据格式和接口，再通过 PR 合并。
+- Confirm the working code branch, data snapshot, and analysis configuration.
+- Assign an owner and a reviewer to each stage. Work can be divided by module without fixed A/B/C/D roles.
+- Check existing jobs and completion records before running tasks. Reuse verified outputs that match the required version.
+- Existing implementations are available in the [real-data and formal-training branch](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/tree/implement-b-and-wrds-panel) and the [model, backtest, and publication branch](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/tree/jiarui/gkx-replication-v3). Reconcile schemas and interfaces before integrating through reviewed pull requests.
 
-## 总览
+## Overview
 
-| 步骤 | 具体做什么 | 交给下一步的东西 |
+| Step | Work | Output for the next stage |
 | --- | --- | --- |
-| 1. 获取原始数据 | 获取 CRSP 股票数据、Compustat 财务数据及公司链接、Welch–Goyal 宏观数据 | 固定版本的原始数据及来源记录 |
-| 2. 构造并验证特征 | 构造 94 个股票特征、八个宏观预测变量、行业变量和宏观交互项；检查缺失、覆盖和信息可得时间 | 统一的清洗后数据表、验证结果、覆盖表和覆盖图 |
-| 3. 训练模型 | 按时间划分训练、验证和测试期，训练并选择各类模型 | 训练好的模型、预处理规则和训练记录 |
-| 4. 生成样本外预测 | 使用预测时已可得的信息，预测下个月收益 | 统一格式、可追溯的预测文件 |
-| 5. 复现论文结果 | 评价准确度、模型差异和变量重要性；构造投资组合并回测 | 指定表格和图，以及与原文的比较 |
-| 6. 更新与 extension | 单独评价论文之后的时期，完成约定的交易成本分析 | 更新结果和 extension 结果 |
-| 7. 整理交付 | 自动生成报告、Notebook 和网站；测试、审核并合并到 main | 可从干净克隆重建的最终项目 |
+| 1. Acquire raw data | Obtain CRSP stock data, Compustat statements and company links, and Welch-Goyal macro predictors | Versioned raw data and source records |
+| 2. Construct and validate features | Build 94 stock characteristics, eight macro predictors, industry indicators, and macro-characteristic interactions; check missingness, coverage, and information availability | A shared cleaned panel, validation results, a coverage table, and a coverage figure |
+| 3. Train models | Split observations chronologically into training, validation, and testing periods; fit and select models | Fitted models, preprocessing rules, and training records |
+| 4. Generate out-of-sample forecasts | Predict next-month returns using information available at the forecast date | Forecast files with a shared schema and traceable versions |
+| 5. Reproduce the paper's results | Compare accuracy, forecast differences, and variable importance; construct and backtest portfolios | Assigned tables and figures, with comparisons to the paper |
+| 6. Update and extend | Evaluate the post-paper period separately and complete the agreed transaction-cost analysis | Updated-sample results and extension results |
+| 7. Prepare the submission | Generate the report, notebook, and site; test, review, and merge into main | A final project that can be rebuilt from a clean clone |
 
-## 1. 获取原始数据
+## 1. Acquire raw data
 
-**做什么**
+**Work**
 
-从 CRSP/WRDS 获取股票收益、价格、交易和市值相关数据；从 Compustat/WRDS 获取财务数据及 CRSP–Compustat 链接；获取宏观预测数据及特征计算所需的辅助数据。
+Obtain stock returns, prices, trading measures, and market equity from CRSP on WRDS; accounting statements and CRSP-Compustat links from Compustat on WRDS; and macro predictors and auxiliary data needed for feature construction.
 
-**交接产物**
+**Handoff**
 
-原始文件和版本清单：数据来源、查询或获取方式、提取时间、覆盖区间、行数、文件校验值及存储位置。授权数据存储在有相应访问权限的位置，GitHub 保存获取代码和清单。
+Raw files and a version manifest recording sources, queries or retrieval methods, retrieval times, coverage dates, row counts, file hashes, and storage locations. Store licensed data in an appropriately authorized location; keep acquisition code and manifests in GitHub.
 
-- [ ] 数据来源、覆盖区间和必要字段已核对。
-- [ ] 下载完成记录与文件相符，中断下载不会被当作完整数据。
-- [ ] 下一步负责人能按说明获取同一份数据。
+- [ ] Sources, coverage dates, and required fields have been checked.
+- [ ] Completion records match the files, and interrupted downloads are not treated as complete.
+- [ ] The next-stage owner can obtain the same data by following the documentation.
 
-## 2. 构造并验证特征
+## 2. Construct and validate features
 
-**做什么**
+**Work**
 
-构造每只股票、每个月一行的数据表，计算 94 个股票特征，加入宏观变量、行业变量和交互项。按论文规则处理财务信息滞后、公司链接、退市收益、缺失值和预处理。
+Build a panel with one row per stock and formation month. Compute the 94 stock characteristics and add macro predictors, industry indicators, and interactions. Apply the paper's information-lag, linking, delisting-return, missing-value, and preprocessing conventions.
 
-核对股票月份唯一性、特征公式、收益日期对齐及信息可得时间。对选定指标做独立来源或恒等式核对，并检查筛选损失与历史覆盖变化。
+Check stock-month uniqueness, characteristic formulas, return alignment, and information availability. Reconcile selected measures against independent sources or accounting identities, and examine filter losses and coverage over time.
 
-**交接产物**
+**Handoff**
 
-固定版本的清洗后数据表、特征字典、验证报告，以及至少一张覆盖/验证表和一张覆盖/验证图；图表说明检查发现了什么，以及对结果可信度的意义。
+A fixed cleaned-panel version, a feature dictionary, a validation report, and at least one coverage/validation table and one coverage/validation figure. Captions explain the findings and their implications for confidence in the results.
 
-- [ ] 关键验证作为测试运行，容忍度在查看结果前确定。
-- [ ] 覆盖变化、缺失和筛选损失已有解释。
-- [ ] 数据版本、变量顺序和可供训练的样本范围已固定。
+- [ ] Key validation checks run as tests with tolerances set before inspecting results.
+- [ ] Coverage changes, missingness, and filter losses have documented explanations.
+- [ ] The data version, feature order, and eligible training sample are fixed.
 
-## 3. 训练模型
+## 3. Train models
 
-**做什么**
+**Work**
 
-按论文的时间顺序划分训练、验证和测试区间。训练 OLS、惩罚线性模型、降维模型、随机森林、提升树和神经网络；用验证期选择参数。原始样本外评价期为 1987–2016，更新期另行报告。
+Follow the paper's chronological training, validation, and testing design. Fit OLS, penalized linear models, dimension-reduction models, random forests, boosted trees, and neural networks; select parameters using validation data. The original out-of-sample evaluation period is 1987-2016; report the update separately.
 
-按年度和模型拆分 Midway 任务。记录资源、耗时和任务状态；对失败或超时任务确认原因后续跑。计算简化必须写明具体改动及影响。
+Split Midway jobs by forecast year and model. Record resources, runtime, and job status; diagnose failed or timed-out jobs before resuming them. Document any computational reductions and their effects.
 
-**交接产物**
+**Handoff**
 
-模型 checkpoint、拟合后的预处理规则、参数选择记录、随机种子、软件和代码版本、训练与验证日期、完成记录及文件校验值。
+Model checkpoints, fitted preprocessing rules, parameter-selection records, random seeds, software and code versions, training and validation dates, completion records, and file hashes.
 
-- [ ] 训练和调参没有使用测试期实际收益。
-- [ ] 每个所需模型和年份都有可核验的完成记录。
-- [ ] 已记录对原文设定的偏离及计算范围。
+- [ ] Test-period realized returns were not used for training or parameter selection.
+- [ ] Every required model-year fit has a verifiable completion record.
+- [ ] Deviations from the paper and the computational scope are documented.
 
-## 4. 生成样本外预测
+## 4. Generate out-of-sample forecasts
 
-**做什么**
+**Work**
 
-对每个测试月份，用当时可得的输入和对应模型预测下个月收益。各模型使用约定的样本、日期和字段定义。预测固定后，再与实际收益对齐进行评价。
+For each test month, use the available inputs and the corresponding fitted model to predict next-month returns. Apply agreed sample, date, and field definitions across models. Freeze forecasts before aligning them with realized returns for evaluation.
 
-例如：使用 1 月底已知的信息预测 2 月收益；2 月实际收益用于之后的评价。
+For example, use information available at the end of January to predict February returns. Realized February returns are used afterward for evaluation.
 
-**交接产物**
+**Handoff**
 
-预测文件至少能识别股票、信息月份、目标收益月份、模型和预测收益，并关联对应的数据、模型和配置版本。评价所需的实际收益、市值等字段按统一规则连接。
+Forecast files identify the stock, information month, target-return month, model, and predicted return, and link to the corresponding data, model, and configuration versions. Join realized returns, market equity, and other evaluation fields using shared rules.
 
-- [ ] 所需模型和测试月份的预测完整，唯一键与日期对齐已检查。
-- [ ] 各模型比较使用的共同样本及缺失处理有记录。
-- [ ] 保存的模型能够在约定容忍度内重现对应预测。
+- [ ] Forecasts cover the required models and test months; unique keys and date alignment have been checked.
+- [ ] Common comparison samples and missing-data treatment are documented.
+- [ ] Saved models reproduce the corresponding forecasts within an agreed tolerance.
 
-## 5. 复现论文结果
+## 5. Reproduce the paper's results
 
-**做什么**
+**Work**
 
-从固定的预测文件生成论文比较结果，核对表图标题与采用的论文版本。
+Generate the replication exhibits from fixed forecast files. Match table and figure titles to the version of the paper being used.
 
-| 结果 | 对应内容 |
+| Exhibit | Content |
 | --- | --- |
-| Table 1 | 个股样本外预测 R²，含整体及大小股票分组 |
-| Table 3 | Diebold–Mariano 模型预测比较 |
-| Table 5 | 投资组合层面的样本外 R² |
-| Table 4、Figures 4 和 5 | 宏观变量与股票特征的重要性 |
-| Tables 7 和 8、Figure 9 | 机器学习投资组合表现及相关回测指标 |
+| Table 1 | Stock-level out-of-sample predictive R-squared, overall and by stock-size group |
+| Table 3 | Diebold-Mariano forecast comparisons |
+| Table 5 | Portfolio-level out-of-sample R-squared |
+| Table 4 and Figures 4 and 5 | Macro-predictor and stock-characteristic importance |
+| Tables 7 and 8 and Figure 9 | Machine-learning portfolio performance and related backtest measures |
 
-按预测排序构造组合，计算收益、风险、累计表现、回撤和换手率。记录与原文的数值差异及可能来源。
+Construct portfolios by sorting on predicted returns. Calculate returns, risk, cumulative performance, drawdowns, and turnover. Record numerical differences from the paper and their possible sources.
 
-**交接产物**
+**Handoff**
 
-由代码生成的全部指定表图、对应统计文件和原文比较说明。
+All assigned tables and figures, their underlying statistics, and a comparison with the paper, generated by code.
 
-- [ ] 表图数字与生成代码的输出一致。
-- [ ] 原文匹配测试使用预先确定的容忍度。
-- [ ] 样本、收益、权重、指标口径和差异说明完整。
+- [ ] Exhibit values agree with the outputs of the generating code.
+- [ ] Paper-match tests use tolerances set before inspecting results.
+- [ ] Samples, returns, weights, metric definitions, and explanations of differences are documented.
 
-## 6. 更新与 extension
+## 6. Update and extend
 
-**更新样本**
+**Sample update**
 
-在论文之后的时期重复预测和评价，使用已核实并提交到配置中的共同数据截止月份。将更新期与 1987–2016 原始评价期分开报告，说明结论是否保持。
+Repeat forecasting and evaluation for the post-paper period, using a verified common data endpoint committed to the analysis configuration. Report this period separately from the original 1987-2016 evaluation and explain whether the findings held up.
 
 **Extension**
 
-按与老师确认并记录在 README 的范围执行。当前团队方案为交易成本分析，确认记录需补齐：从基准组合出发，明确换手率和成本单位，比较扣费前后的收益、Sharpe、回撤和累计表现，报告成本敏感性。
+Implement the scope agreed with the instructor and recorded in the README. The current team proposal is transaction-cost analysis; the agreement still needs to be recorded. Starting from the baseline portfolios, define turnover and cost units, compare gross and net returns, Sharpe ratios, drawdowns, and cumulative performance, and report cost sensitivity.
 
-**交接产物**
+**Handoff**
 
-更新期的表图与结论，以及有测试、说明和使用方法的 extension 结果。样本更新和 extension 分别验收。
+Updated-sample exhibits and conclusions, plus tested, documented extension results and usage instructions. Assess the update and extension separately.
 
-- [ ] 更新截止日期有数据覆盖依据，分析日期写入版本控制中的配置。
-- [ ] Extension 的老师确认范围和验收标准已记录。
-- [ ] 零成本恢复基准收益；固定交易下增加成本不会提高净收益。
+- [ ] The update endpoint is supported by data coverage, and analysis dates are committed in configuration.
+- [ ] The instructor-agreed extension scope and acceptance criteria are recorded.
+- [ ] Zero cost reproduces baseline returns; increasing costs cannot improve net returns for fixed trades.
 
-## 7. 整理交付
+## 7. Prepare the submission
 
-**做什么**
+**Work**
 
-将前面各步接入 PyDoit，自动生成 LaTeX 报告及 PDF、至少一个已执行的数据与分析 Notebook，以及发布在 GitHub Pages 的 ChartBook 网站。在 ChartBook 中登记数据表、图表和来源。
+Connect the stages through PyDoit to generate a LaTeX report and PDF, at least one executed notebook touring the cleaned data and analysis, and a ChartBook site published on GitHub Pages. Register dataframes, charts, and sources in ChartBook.
 
-README 写清环境、数据访问、运行命令、硬件和实际耗时。用干净克隆检验说明能否独立完成。报告中的统计数字由代码生成。
+Document the environment, data access, commands, hardware, and measured runtimes in the README. Follow these instructions from a clean clone to verify independent reproduction. Generate all report statistics from code.
 
-**交接产物**
+**Handoff**
 
-经过组员审核并合并到 main 的代码、测试、配置、产物版本清单、报告、Notebook 和已发布网站。
+Code, tests, configuration, artifact manifests, the report, the notebook, and the published site, reviewed by a teammate and merged into main.
 
-- [ ] 完整流程和测试通过；GitHub Actions 在 push 和 PR 上运行相应检查。
-- [ ] 每位组员至少有一个已合并的本人 PR，并审核过队友 PR。
-- [ ] 最终版本已在 main；至少在答辩前 24 小时向老师发送仓库链接。
-- [ ] 全组理解数据、模型、结果和 extension，准备个人问答。
+- [ ] The pipeline and tests pass; GitHub Actions runs the relevant checks on pushes and pull requests.
+- [ ] Each member has authored at least one merged PR and reviewed a teammate's PR.
+- [ ] The final version is on main, and the repository link is emailed to the instructor at least 24 hours before the meeting.
+- [ ] All members understand the data, models, results, and extension and are prepared for individual questions.
 
-## 数据与模型版本、计算结果复用
+## Data and model versions and output reuse
 
-每一步记录“输入版本 → 代码和配置版本 → 输出文件及校验值”。已有完整且匹配的产物可以复用；输入或关键设定变化时，重跑受影响步骤。
+Record each stage's input versions, code and configuration versions, and output files and hashes. Reuse complete, verified outputs that match these identities; rerun affected stages when inputs or material settings change.
 
-README 应区分两条路径：
+The README should distinguish two paths:
 
-| 路径 | 范围 | 用途 |
+| Path | Scope | Purpose |
 | --- | --- | --- |
-| 完整重建 | 获取原始数据 → 特征 → 训练 → 预测 → 评价 → 报告和网站 | 保留研究过程的端到端可重建能力 |
-| 复用已完成产物 | 获取指定版本的预测等产物 → 校验 → 评价 → 报告和网站 | 节省重复训练时间，核对最终结果 |
+| Full rebuild | Raw-data acquisition -> features -> training -> forecasts -> evaluation -> report and site | Preserve end-to-end reproducibility |
+| Reuse completed artifacts | Obtain specified forecast and other artifacts -> verify them -> evaluation -> report and site | Avoid repeated training when checking final results |
 
-快速路径作为主要评分验收入口是否可接受，需要先向 Jeremy 确认。版本清单必须对应可获取的文件；单独的私人绝对路径不能作为完整交接方式。
+Confirm with Jeremy whether the artifact-reuse path is acceptable as the primary grading entry point. Manifests must refer to obtainable files; a private absolute path alone is not a complete handoff.
 
-## 课程要求
+## Course requirements
 
-- [P12 项目说明](https://finm-32800.github.io/FinalProject/potential_final_projects.html#machine-learning-and-the-cross-section)
-- [最终项目要求与评分标准](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
+- [P12 project description](https://finm-32800.github.io/FinalProject/potential_final_projects.html#machine-learning-and-the-cross-section)
+- [Final project instructions and rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
 
