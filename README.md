@@ -90,12 +90,13 @@ DM outputs distinguish two-sided p-values from the paper's stated one-sided
 Bonferroni convention (critical value approximately 2.64 for 12 comparisons).
 Paper model order and the 12-comparison family remain fixed for a B-only subset.
 
-Formal annual B fitting, historical Table 5 portfolio evaluation and empirical
-Tables 1/3/5 are still pending. Huber threshold calibration, scaling, and
-unspecified grid/bandwidth choices must be recorded in the estimation protocol
-before results are examined. Passing checks is not an empirical replication.
+Formal annual B fitting and empirical Tables 1/3/5 are still pending. Historical
+Table 5 construction and evaluation are implemented. Huber threshold calibration,
+scaling, and unspecified grid/bandwidth choices are recorded in
+`config/estimation_protocol.json` before results are examined. Passing checks is
+not an empirical replication.
 
-The eventual full raw download must include `--full-accounting-history` so
+The full raw download includes `--full-accounting-history` so
 `age` and organizational capital are not initialized from an arbitrarily
 truncated annual history. It does not alter the one-year transfer check.
 
@@ -142,7 +143,8 @@ This convention must be disclosed when comparing to a calendar-year deflator.
 The accounting module implements own-firm annual/quarterly formulas. Dated CCM
 joins, industry comparisons, announcement windows, monthly momentum, daily
 liquidity/volatility, and weekly-market regressions have numerical checks. The
-integrated full panel and its empirical validation remain under construction.
+integrated full panel has completed; month-end formation-status checks precede
+formal training.
 Operating profitability follows the original FF2015 BE
 denominator; it must not silently adopt the later French-library minority-interest
 revision. Formula tests are hand-calculated checks, not author-panel validation.
@@ -191,8 +193,9 @@ case decisions, file hashes and a completion report. It counts currencies only
 after dated CCM/financial availability matching to eligible CRSP stock-months,
 and counts SIC codes only in actual eligible monthly observations. All share
 codes are retained. No currency is converted and no industry is removed to
-force 74 dummy columns. Currency treatment, industry design, the integrated
-94-characteristic panel and all formal model results remain pending.
+force 74 dummy columns. The approved currency and industry policies and the
+completed 94-characteristic panel are described below; formal results remain
+pending.
 
 The offline market stage supports immutable, verified yearly resumption:
 
@@ -279,6 +282,10 @@ bootstrap creates a **new pipless environment**, installs Python-3.9-compatible
 then resolves the pinned dependencies. The original environment and failed
 attempt remain in place. A local fresh-environment check successfully installed
 both previously rejected dependencies from that same CUDA index using pip 25.3.
+The user then completed the Midway installation with Python 3.9.19,
+PyTorch 2.5.1+cu118 and the pinned numeric stack in
+`_data/environments/gpu_2c6f378fdeb34ce7/`. Actual GPU fixture job `64600920`
+was submitted; installation success alone does not establish CUDA execution.
 
 `config/estimation_protocol.json` records tuning, scaling, Huber calibration,
 component grids and DM bandwidth choices before formal results. Choices not
@@ -302,6 +309,18 @@ the exact panel/input/protocol/code identities, software versions, train and
 validation dates, selected parameters, forecasts and checkpoint hashes. A
 failed run never receives a completed manifest. Unfinished files are retained;
 no earlier data or model output is removed or overwritten automatically.
+
+For one read-only progress snapshot, pass the shared-input job ID printed by
+the submission helper:
+
+```bash
+python scripts/show_model_progress.py --inputs-job <inputs_job_id>
+```
+
+It summarizes the existing queues, input/GPU checks, matching completed model
+receipts and a bounded log tail for unfinished work. It never submits or
+cancels a job. Progress counts are not final artifact validation; the evaluator
+separately verifies all model and forecast hashes before producing tables.
 
 Shared-input preparation first performs a read-only month-end listing check
 against the CRSP daily trading calendar and the preserved monthly name/delisting
@@ -494,17 +513,19 @@ python -m doit tests
 python -m doit site  # requires ChartBook from requirements.txt
 ```
 
-Currently, the default pipeline creates local directories and runs inherited
-template helper tests. It does **not** yet download the research panel, train
-models, or reproduce the paper. Add those tasks as the project is implemented.
-The `site` task builds the current project documentation to `docs/`; GitHub
-Pages publication is a later project milestone.
+The default pipeline creates local directories and runs the credential-free
+helper, data-construction, model and evaluation checks. Research downloads and
+Slurm estimation use the explicit commands above; they are not triggered by
+the default check command. The `site` task builds the current project
+documentation to `docs/`; GitHub Pages publication is a later milestone.
 
 ## Repository structure
 
-- `src/`: settings, template helpers, and data-source examples; project cleaning
-  and analysis should live in separate modules here.
-- `dodo.py`: initial PyDoit entry point.
+- `src/gkx/`: original-source extraction, characteristics, annual models and
+  forecast evaluation; `src/` also contains settings and template helpers.
+- `scripts/` and `hpc/`: explicit data staging and Midway submission commands.
+- `config/`: approved data choices and the estimation protocol.
+- `dodo.py`: credential-free checks, access preflight and documentation build.
 - `reports/`: LaTeX templates; replace example content with the project report.
 - `docs_src/` and `chartbook.toml`: ChartBook documentation and artifact registry.
 - `_data/` and `_output/`: ignored local data and generated outputs.
