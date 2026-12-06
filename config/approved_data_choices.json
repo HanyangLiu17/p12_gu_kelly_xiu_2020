@@ -13,6 +13,19 @@
   "target_end": "2024-12",
   "public_start_month": "1950-01",
   "public_end_month": "2024-12",
+  "formation_eligibility": {
+    "status": "awaiting_user_confirmation",
+    "policy": "exclude_reviewed_month_end_ended_issues",
+    "parent_panel_identity": "e9e417d3018796c43e5059200a585c6a49966a3e1b9bbad74bd6ba1a2d418b48",
+    "reviewed_input_job_id": "64602120",
+    "reviewed_audit_filename": "formation_audit_a3fa527e5d844964aa1404b66bb51a6f.json",
+    "expected_exclusions": 3213,
+    "expected_formation_stock_months": 4388651,
+    "expected_labeled_stock_months": 4369070,
+    "exclude_from": "new next-month forecast formations before peer comparisons, ranks and imputation",
+    "retain": "all original files, parent panel, past formations and delisting-month realized returns",
+    "future_outcome_used_for_eligibility": false
+  },
   "public_sources_sha256": {
     "goyal": "be74347c37d387fcdeeaf1f24a1332a6382f47943dd331906a5f9de0a30fe480",
     "cpi": "0e1fc35d62c4b76698418b4e6a8f259ca23407a52bf3f5971597afe0388cadfc"

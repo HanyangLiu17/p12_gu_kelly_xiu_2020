@@ -9,7 +9,8 @@ import uuid
 
 import pandas as pd
 
-from .artifacts import ArtifactStore
+from .artifacts import ArtifactStore, file_sha256
+from .formation_policy import POLICY, normalize_cases, reviewed_keep_mask
 from .raw_store import RawStore
 
 
@@ -51,10 +52,27 @@ def validate_formation_history(panel, project_root):
     index["date"] = pd.to_datetime(index.date)
     dates = index.groupby("month").date.max()
     summaries, cases = [], []
+    reviewed = None
+    if panel.report["identity"].get("formation_policy") == POLICY:
+        reviewed_path = Path(panel.report["identity"]["reviewed_cases_file"])
+        if file_sha256(reviewed_path) != panel.report["identity"]["reviewed_cases_sha256"]:
+            raise ValueError("Reviewed formation case file changed.")
+        reviewed = normalize_cases(pd.read_parquet(reviewed_path))
     for part in panel.report["yearly"]:
         frame = market.read(f"characteristics/{part['year']}", columns=["permno", "asof_month", "date", "nameendt", "dlstdt", "dlstcd"])
         targets = (pd.PeriodIndex(frame.asof_month, freq="M")+1).astype(str)
         frame = frame.loc[(targets >= panel.report["first_target_month"]) & (targets <= panel.report["last_target_month"])]
+        actual = panel.cache.read(f"panel/{part['year']}", columns=["permno", "asof_month"])
+        actual["asof_month"] = pd.PeriodIndex(actual.asof_month, freq="M").astype(str)
+        if reviewed is not None:
+            selected = reviewed.loc[pd.PeriodIndex(reviewed.asof_month, freq="M").year == part["year"]]
+            frame = frame.loc[reviewed_keep_mask(frame, selected, dates)].copy()
+        expected_keys = frame[["permno", "asof_month"]].sort_values(["permno", "asof_month"]).reset_index(drop=True)
+        actual_keys = actual.sort_values(["permno", "asof_month"]).reset_index(drop=True)
+        try:
+            pd.testing.assert_frame_equal(actual_keys, expected_keys, check_dtype=False)
+        except AssertionError as error:
+            raise ValueError("Actual formation universe does not match the exact declared policy.") from error
         summary, flagged = audit_month_end_status(frame, dates)
         summaries.append({"year": part["year"], **summary})
         if not flagged.empty:
@@ -70,6 +88,8 @@ def validate_formation_history(panel, project_root):
               "market_identity": market.key, "yearly": summaries,
               "needs_review_stock_months": sum(value["needs_review_stock_months"] for value in summaries),
               "event_codes_needing_review": codes,
+              "formation_policy": panel.report["identity"].get("formation_policy", "original_unfiltered_formations"),
+              "actual_formation_keys_verified": True,
               "delisting_code_reference": "https://www.crsp.org/crsp_pdf/crsp-us-stock-indexes-databases-data-descriptions-guide-crspaccess/",
               "raw_files_changed": False}
     report["passed"] = report["needs_review_stock_months"] == 0
