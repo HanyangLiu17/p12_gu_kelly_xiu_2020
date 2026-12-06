@@ -11,18 +11,19 @@ No characteristic is entirely unobserved over the full sample. The completion
 report is under `_data/panel_prepared/12b85f18ad1f0061b1015238/`, from job
 `64604480`. The independent formation audit passed with zero unresolved
 episodes, and all retained realized returns match the parent panel. The actual
-CUDA/checkpoint probe also passed. Formal model-performance results and
-replication tables remain pending.
+CUDA/checkpoint probe also passed. Shared input preparation completed in job
+`64614830`. The full-grid 1987 pilot has six completed formal model receipts:
+OLS-3+H, PLS, PCR, NN1, NN2 and NN3. NN4 job `64637110` was confirmed running
+in the latest supplied queue snapshot. OLS+H (`64615202`) and ENet+H
+(`64615181`) reached their 12-hour allocation limits. Full-period model
+performance and replication tables remain pending.
 
 Aggregate A coverage CSV tables and PNG/SVG figures were generated successfully
 from the corrected panel. The latest reported completion manifest is
 `_output/panel_coverage/20261206T073815Z_de65814a/complete.json`; an earlier export
-is retained. The attempted new model submission did not return a confirmed job
-ID, so its preserved submission journal must be reconciled before retrying.
-Recovery subsequently confirmed that no input task had been accepted for this
-run-set. The real submission passed resource validation but returned
-`I/O error writing script/environment to file`. This is a submission-stage
-failure; model fitting has not started. The exact scheduler response is retained
+is retained. The earlier batch submission passed resource validation but returned
+`I/O error writing script/environment to file`; reconciliation confirmed no
+input task was accepted for that run-set. The exact scheduler response is retained
 under `_output/model_scheduling/866c2507ee23d7f983a15fd0/`.
 The completed WRDS panel and coverage outputs do not need to be rebuilt for
 this submission error.
@@ -389,12 +390,58 @@ same panel/scope after resolving it. Worker attempts and logs remain intact;
 valid completed stages and immutable annual forecasts are reused. A shared
 case lock prevents simultaneous duplicate fits across the two launch methods.
 
-After all 13 first-year fits complete and resources are reviewed, the same
-launcher accepts `--full-history`. It streams cases through the bounded worker
-lanes across 1987-2024 rather than queuing 190 GPU array tasks. Existing 1987
-fits are reused. The older batch helper's `--full-history` option routes to this
-bounded launcher. Final Tables 1/3/5 still require all models and years to pass
+Full-history expansion remains gated until the first-year CPU recovery and
+resource review finish. The historical dispatcher must recognize the declared
+accelerated-solver lineage before expansion. The older batch helper's
+`--full-history` option routes to the bounded launcher rather than queuing 190
+GPU array tasks. Final Tables 1/3/5 still require all models and years to pass
 the separate artifact and evaluation checks.
+
+### First-year CPU recovery
+
+The first-year ENet+H and OLS+H allocations timed out after 12 hours; a stopped
+CPU lane does not stop the independently running neural lane. Recover the CPU
+lane with the already completed shared-input job:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/recover_cpu_models.py --panel-job 64604480 --inputs-job 64614830
+```
+
+This creates a separate detached tmux controller on the current login host.
+It first requires a recorded CPU failure and no active original CPU allocation,
+verifies and reuses completed CPU forecasts, then starts only unfinished CPU
+cases with at most two allocations. CPU limits remain 8 CPUs/64 GB/12 hours.
+RF and GBRT use the original runner. ENet+H, OLS+H and GLM+H use the versioned
+`training_gram_exact_huber_v1` numerical implementation. Neural jobs, original
+source files, model receipts, failed attempts and raw data are retained.
+
+For Huber loss, `H(r) = r^2 - max(abs(r)-delta, 0)^2`. Training-only Gram moments
+evaluate the quadratic term; conservative Cauchy-Schwarz bounds identify all
+rows that might require the Huber tail correction. This is exact screening of
+computation, not removal of observations. The full objective, coefficient
+penalties, scaling, knots, all ten tuning parameters, validation criterion and
+`1e-7` stationarity tolerance remain unchanged. Every candidate must additionally
+pass the original full-row loss/gradient certificate before being accepted.
+The new runner records its own additional source hashes. Legacy models retain
+their original identities; the evaluator rejects competing duplicate fits.
+
+Independent checks cover finite/full-row gradients, clipping boundaries,
+outliers, rank deficiency, group penalties and an independent SciPy optimizer.
+All three models retain the complete candidate grid and agree with the frozen
+runner on synthetic train/validation data. A local 7,000-by-64 synthetic timing
+comparison took 0.496 seconds for the original solver and 0.034 seconds including
+moment construction for the cached solver. Both took 143 iterations, had equal
+objectives and differed in predictions by at most `6.1e-16`. This small fixture
+does not establish runtime on the full empirical Midway panel.
+
+Continue using `show_direct_progress.py --panel-job 64604480`. It combines the
+original and CPU-recovery model receipts and reports live Slurm allocations.
+Tmux sessions are local to a login host: a session launched on login1 need not
+be visible after SSH assigns login6. Missing local visibility is reported as
+unknown controller liveness, rather than a stopped remote session. See the
+[tmux client/server overview](https://github.com/tmux/tmux/wiki/Getting-Started).
+The latest supplied queue query confirmed NN4 (`64637110`) running on
+`midway3-0283`, independently of the new login host's tmux socket.
 
 For one read-only progress snapshot, pass the shared-input job ID printed by
 the submission helper:

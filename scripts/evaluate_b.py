@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from gkx.artifacts import file_sha256
 from gkx.evaluation import MODEL_ORDER, table3_from_monthly_losses
 from gkx.fixed_portfolios import FixedPortfolioWeights, PORTFOLIOS
+from gkx.forecast_lineage import matching_forecasts, verify_forecast
 from gkx.streaming_evaluation import StreamingEvaluation
 from gkx.training_inputs import PanelSnapshot
 
@@ -25,29 +26,17 @@ MODEL_FILES = ["model_runs.py", "annual_models.py", "nonlinear_models.py", "line
 
 
 def complete_forecasts(panel, protocol):
-    codes = {name: file_sha256(ROOT / "src/gkx" / name) for name in MODEL_FILES}
     outputs, missing = {}, []
     for year in range(1987, int(panel.report["last_target_month"][:4])+1):
         for model in MODEL_ORDER:
-            slug = model.replace("+", "p").replace("-", "_")
-            matches = []
-            for path in (ROOT / f"_output/annual_models/{slug}/{year}").glob("*/complete_*.json"):
-                report = json.loads(path.read_text(encoding="utf-8"))
-                identity = report.get("identity", {})
-                if (report.get("complete") and report.get("formal_run") and report.get("source_origin") == "original_wrds_rebuild"
-                        and identity.get("model") == model and identity.get("year") == year
-                        and identity.get("panel_identity") == panel.cache.key and identity.get("code") == codes
-                        and identity.get("protocol_sha256") == protocol):
-                    matches.append((path, report))
+            matches = matching_forecasts(ROOT, panel.cache.key, protocol, year, model)
             if not matches:
                 missing.append({"year": year, "model": model})
             elif len(matches) != 1:
                 raise ValueError(f"Multiple complete forecasts for {year} {model}; choose the reviewed run first.")
             else:
                 path, report = matches[0]
-                for name, sha in report["files_sha256"].items():
-                    if Path(name).name != name or file_sha256(path.parent/name) != sha:
-                        raise ValueError(f"Annual model artifact changed: {path.parent/name}")
+                verify_forecast(path, report)
                 outputs[(year, model)] = (path, report)
     return outputs, missing
 
