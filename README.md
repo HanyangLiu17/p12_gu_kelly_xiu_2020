@@ -4,6 +4,14 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 **Status: implementation in progress. Replication results are not yet available.**
 
+The original-WRDS panel build completed on Midway: 4,391,864 formation stock-months,
+4,369,070 observed next-month outcomes, 94 characteristics, 74 frozen industry
+columns and a 920-input design, covering target returns from 1957-03 to 2024-12.
+No characteristic is entirely unobserved over the full sample. The completion
+report is under `_data/panel_prepared/e9e417d3018796c43e505920/`.
+Final formation-status checks precede formal training; no historical model
+performance or replication table has been reported yet.
+
 The `implement-b-and-wrds-panel` branch adds the B evaluation protocol and Midway
 source checks. The required workflow is to rebuild A from original WRDS data,
 validate all 94 characteristics, and only then run formal B estimation. Public
@@ -68,8 +76,8 @@ The A building blocks check historical exchange membership without restricting
 share codes to 10/11, combine observed SIZ delisting returns exactly once, use
 exact calendar lags rather than previous observed rows, and enforce the annual
 six-month/quarterly four-month information delays. The 94-field catalog follows
-Internet Appendix Table A.6. All 94 components now have an integration entry;
-their full empirical build and validation are still pending.
+Internet Appendix Table A.6. All 94 components have an integration entry and the
+empirical panel is built; the final data-quality gate precedes B training.
 Current Compustat data remain revised snapshots even after applying these lags.
 
 The GLM spline design uses lazy batches and frozen training means/scales, with
@@ -82,9 +90,8 @@ DM outputs distinguish two-sided p-values from the paper's stated one-sided
 Bonferroni convention (critical value approximately 2.64 for 12 comparisons).
 Paper model order and the 12-comparison family remain fixed for a B-only subset.
 
-Formal annual B fitting, the complete A characteristic build,
-the historical Table 5 portfolio construction, and empirical Tables 1/3/5 are
-still pending. Huber threshold calibration, scaling, and
+Formal annual B fitting, historical Table 5 portfolio evaluation and empirical
+Tables 1/3/5 are still pending. Huber threshold calibration, scaling, and
 unspecified grid/bandwidth choices must be recorded in the estimation protocol
 before results are examined. Passing checks is not an empirical replication.
 
@@ -264,6 +271,14 @@ requires Internet on the login node. The helper submits one 10-minute GPU
 fixture check and records its job; repeating the helper reuses the environment
 and reports that job instead of submitting another. Actual CUDA execution and
 portable-checkpoint replay must succeed before formal GPU neural estimation.
+
+The first GPU-environment attempt encountered pip 23.0.1 metadata-name errors
+for `typing-extensions` and `Jinja2` on the CUDA package index. The revised
+bootstrap creates a **new pipless environment**, installs Python-3.9-compatible
+[pip 25.3](https://pypi.org/project/pip/25.3/) into its empty package directory,
+then resolves the pinned dependencies. The original environment and failed
+attempt remain in place. A local fresh-environment check successfully installed
+both previously rejected dependencies from that same CUDA index using pip 25.3.
 
 `config/estimation_protocol.json` records tuning, scaling, Huber calibration,
 component grids and DM bandwidth choices before formal results. Choices not

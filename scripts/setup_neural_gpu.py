@@ -19,11 +19,36 @@ import sys
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECK = ("import json,sys,numpy,pandas,scipy,sklearn,pyarrow,torch; "
+CHECK = ("import json,sys,importlib.metadata,numpy,pandas,scipy,sklearn,pyarrow,torch; "
          "torch.from_numpy(numpy.ones((2,2),dtype='float32')); "
-         "print(json.dumps(dict(python=sys.version.split()[0],torch=torch.__version__,cuda=torch.version.cuda,"
+         "print(json.dumps(dict(python=sys.version.split()[0],pip=importlib.metadata.version('pip'),torch=torch.__version__,cuda=torch.version.cuda,"
          "numpy=numpy.__version__,pandas=pandas.__version__,scipy=scipy.__version__,"
          "sklearn=sklearn.__version__,pyarrow=pyarrow.__version__)))")
+
+
+def bootstrap_empty_environment(directory):
+    """Install modern pip into a new pipless environment, without an uninstall.
+
+    The base environment's old pip only downloads the unambiguous 'pip' package
+    into the empty target. All dependency resolution then uses pip 25.3, whose
+    metadata-name handling accepts the CUDA index's typing_extensions/Jinja2.
+    """
+    directory = Path(directory)
+    if any(directory.iterdir()):
+        raise ValueError("Bootstrap requires a new empty environment directory.")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(directory)], check=True)
+    python = directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    site = Path(subprocess.check_output([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True).strip())
+    if not site.resolve().is_relative_to(directory.resolve()):
+        raise ValueError("The new environment's package target is outside its own directory.")
+    if any(site.iterdir()):
+        raise ValueError("The new environment's package directory must be empty.")
+    subprocess.run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--no-deps", "--only-binary=:all:",
+                    "--target", str(site), "pip==25.3"], check=True)
+    version = subprocess.check_output([str(python), "-c", "import pip; print(pip.__version__)"], text=True).strip()
+    if version != "25.3":
+        raise ValueError("Modern pip bootstrap did not produce version 25.3.")
+    return python
 
 
 def main():
@@ -56,13 +81,12 @@ def main():
             raise OSError("Need at least 8 GiB free for the independent CUDA environment.")
         directory = parent / ("gpu_"+uuid.uuid4().hex[:16])
         directory.mkdir()
-        subprocess.run([sys.executable, "-m", "venv", str(directory)], check=True)
-        python = directory / "bin/python"
+        python = bootstrap_empty_environment(directory)
         for name in requirements:
             subprocess.run([str(python), "-m", "pip", "install", "--no-cache-dir", "--only-binary=:all:",
                             "-r", str(ROOT/name)], cwd=ROOT, check=True)
         versions = json.loads(subprocess.check_output([str(python), "-c", CHECK], text=True))
-        if versions["torch"] != "2.5.1+cu118" or versions["cuda"] != "11.8":
+        if versions["torch"] != "2.5.1+cu118" or versions["cuda"] != "11.8" or versions["pip"] != "25.3":
             raise ValueError("Installed CUDA/PyTorch version differs from the fixed environment.")
         metadata = {"complete": True, "created_utc": datetime.now(timezone.utc).isoformat(),
                     "requirements_sha256": requirements, "python_executable": str(python), "versions": versions}
