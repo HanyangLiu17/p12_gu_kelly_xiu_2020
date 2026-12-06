@@ -273,6 +273,21 @@ select; validation is never pooled back into estimation. All formal neural
 calls retain ten ensemble members. The annual kernels have numerical checks;
 historical annual model jobs and Tables 1/3/5 remain pending.
 
+Once the A panel completion report is ready and the independent neural
+environment has been staged, `scripts/submit_model_pilot.py --panel-job 64592402`
+schedules the full 1987 test year for all 13 models. The CPU array uses two
+concurrent eight-CPU jobs; the GPU array uses one four-CPU/one-GPU job at a time.
+Shared input creation must succeed first; GPU fits additionally wait for the
+actual CUDA/checkpoint probe. The grids and ten-member ensembles are unchanged
+for this first-year resource check. This year alone is not a completed table.
+`--full-history` is available only after all 13 first-year fits complete.
+
+Submission receipts prevent duplicate task arrays. Each annual output records
+the exact panel/input/protocol/code identities, software versions, train and
+validation dates, selected parameters, forecasts and checkpoint hashes. A
+failed run never receives a completed manifest. Unfinished files are retained;
+no earlier data or model output is removed or overwritten automatically.
+
 Method references: [GKX paper](https://doi.org/10.1093/rfs/hhaa009),
 [Internet Appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf), and
 [authors' numerical-method code](https://github.com/xiubooth/ML_Codes).
