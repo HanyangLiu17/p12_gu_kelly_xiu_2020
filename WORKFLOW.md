@@ -4,11 +4,11 @@ This project uses stock characteristics and macroeconomic information to predict
 
 **Acquire data -> construct and validate features -> train models -> generate forecasts -> evaluate forecasts and portfolios -> update and extend -> publish the report and site**
 
-This document is the team's execution roadmap. Check an item only when its required outputs and validation records are available. Implementation code or a synthetic-data demonstration alone does not establish a completed historical replication.
+This document is the team's execution roadmap. Each stage has a dedicated workspace under [steps/](steps/README.md). Mark completion there only when the required outputs and validation records are available. Implementation code or a synthetic-data demonstration alone does not establish a completed historical replication.
 
 ## Progress and completion
 
-Use the [Project Progress and Completion Record](PROJECT_STATUS.md) for the status, owner, evidence, and review record of each step. Each step has its own linked section. Update this record as work progresses; code pushes and CI results do not automatically mark a stage complete.
+Use the [step workspaces](steps/README.md) for each stage's detailed record and the [Project Progress and Completion Record](PROJECT_STATUS.md) for the summary. Code pushes and CI results do not automatically mark a stage complete.
 
 ## Before starting: agree on a shared version
 
@@ -31,124 +31,31 @@ Use the [Project Progress and Completion Record](PROJECT_STATUS.md) for the stat
 
 ## 1. Acquire raw data
 
-**Work**
-
-Obtain stock returns, prices, trading measures, and market equity from CRSP on WRDS; accounting statements and CRSP-Compustat links from Compustat on WRDS; and macro predictors and auxiliary data needed for feature construction.
-
-**Handoff**
-
-Raw files and a version manifest recording sources, queries or retrieval methods, retrieval times, coverage dates, row counts, file hashes, and storage locations. Store licensed data in an appropriately authorized location; keep acquisition code and manifests in GitHub.
-
-- [ ] Sources, coverage dates, and required fields have been checked.
-- [ ] Completion records match the files, and interrupted downloads are not treated as complete.
-- [ ] The next-stage owner can obtain the same data by following the documentation.
+[Open the dedicated Step 1 workspace](steps/01_acquire_raw_data/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## 2. Construct and validate features
 
-**Work**
-
-Build a panel with one row per stock and formation month. Compute the 94 stock characteristics and add macro predictors, industry indicators, and interactions. Apply the paper's information-lag, linking, delisting-return, missing-value, and preprocessing conventions.
-
-Check stock-month uniqueness, characteristic formulas, return alignment, and information availability. Reconcile selected measures against independent sources or accounting identities, and examine filter losses and coverage over time.
-
-**Handoff**
-
-A fixed cleaned-panel version, a feature dictionary, a validation report, and at least one coverage/validation table and one coverage/validation figure. Captions explain the findings and their implications for confidence in the results.
-
-- [ ] Key validation checks run as tests with tolerances set before inspecting results.
-- [ ] Coverage changes, missingness, and filter losses have documented explanations.
-- [ ] The data version, feature order, and eligible training sample are fixed.
+[Open the dedicated Step 2 workspace](steps/02_construct_validate_features/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## 3. Train models
 
-**Work**
-
-Follow the paper's chronological training, validation, and testing design. Fit OLS, penalized linear models, dimension-reduction models, random forests, boosted trees, and neural networks; select parameters using validation data. The original out-of-sample evaluation period is 1987-2016; report the update separately.
-
-Split Midway jobs by forecast year and model. Record resources, runtime, and job status; diagnose failed or timed-out jobs before resuming them. Document any computational reductions and their effects.
-
-**Handoff**
-
-Model checkpoints, fitted preprocessing rules, parameter-selection records, random seeds, software and code versions, training and validation dates, completion records, and file hashes.
-
-- [ ] Test-period realized returns were not used for training or parameter selection.
-- [ ] Every required model-year fit has a verifiable completion record.
-- [ ] Deviations from the paper and the computational scope are documented.
+[Open the dedicated Step 3 workspace](steps/03_train_models/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## 4. Generate out-of-sample forecasts
 
-**Work**
-
-For each test month, use the available inputs and the corresponding fitted model to predict next-month returns. Apply agreed sample, date, and field definitions across models. Freeze forecasts before aligning them with realized returns for evaluation.
-
-For example, use information available at the end of January to predict February returns. Realized February returns are used afterward for evaluation.
-
-**Handoff**
-
-Forecast files identify the stock, information month, target-return month, model, and predicted return, and link to the corresponding data, model, and configuration versions. Join realized returns, market equity, and other evaluation fields using shared rules.
-
-- [ ] Forecasts cover the required models and test months; unique keys and date alignment have been checked.
-- [ ] Common comparison samples and missing-data treatment are documented.
-- [ ] Saved models reproduce the corresponding forecasts within an agreed tolerance.
+[Open the dedicated Step 4 workspace](steps/04_generate_forecasts/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## 5. Reproduce the paper's results
 
-**Work**
-
-Generate the replication exhibits from fixed forecast files. Match table and figure titles to the version of the paper being used.
-
-| Exhibit | Content |
-| --- | --- |
-| Table 1 | Stock-level out-of-sample predictive R-squared, overall and by stock-size group |
-| Table 3 | Diebold-Mariano forecast comparisons |
-| Table 5 | Portfolio-level out-of-sample R-squared |
-| Table 4 and Figures 4 and 5 | Macro-predictor and stock-characteristic importance |
-| Tables 7 and 8 and Figure 9 | Machine-learning portfolio performance and related backtest measures |
-
-Construct portfolios by sorting on predicted returns. Calculate returns, risk, cumulative performance, drawdowns, and turnover. Record numerical differences from the paper and their possible sources.
-
-**Handoff**
-
-All assigned tables and figures, their underlying statistics, and a comparison with the paper, generated by code.
-
-- [ ] Exhibit values agree with the outputs of the generating code.
-- [ ] Paper-match tests use tolerances set before inspecting results.
-- [ ] Samples, returns, weights, metric definitions, and explanations of differences are documented.
+[Open the dedicated Step 5 workspace](steps/05_reproduce_results/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## 6. Update and extend
 
-**Sample update**
-
-Repeat forecasting and evaluation for the post-paper period, using a verified common data endpoint committed to the analysis configuration. Report this period separately from the original 1987-2016 evaluation and explain whether the findings held up.
-
-**Extension**
-
-Implement the scope agreed with the instructor and recorded in the README. The current team proposal is transaction-cost analysis; the agreement still needs to be recorded. Starting from the baseline portfolios, define turnover and cost units, compare gross and net returns, Sharpe ratios, drawdowns, and cumulative performance, and report cost sensitivity.
-
-**Handoff**
-
-Updated-sample exhibits and conclusions, plus tested, documented extension results and usage instructions. Assess the update and extension separately.
-
-- [ ] The update endpoint is supported by data coverage, and analysis dates are committed in configuration.
-- [ ] The instructor-agreed extension scope and acceptance criteria are recorded.
-- [ ] Zero cost reproduces baseline returns; increasing costs cannot improve net returns for fixed trades.
+[Open the dedicated Step 6 workspace](steps/06_update_extension/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## 7. Prepare the submission
 
-**Work**
-
-Connect the stages through PyDoit to generate a LaTeX report and PDF, at least one executed notebook touring the cleaned data and analysis, and a ChartBook site published on GitHub Pages. Register dataframes, charts, and sources in ChartBook.
-
-Document the environment, data access, commands, hardware, and measured runtimes in the README. Follow these instructions from a clean clone to verify independent reproduction. Generate all report statistics from code.
-
-**Handoff**
-
-Code, tests, configuration, artifact manifests, the report, the notebook, and the published site, reviewed by a teammate and merged into main.
-
-- [ ] The pipeline and tests pass; GitHub Actions runs the relevant checks on pushes and pull requests.
-- [ ] Each member has authored at least one merged PR and reviewed a teammate's PR.
-- [ ] The final version is on main, and the repository link is emailed to the instructor at least 24 hours before the meeting.
-- [ ] All members understand the data, models, results, and extension and are prepared for individual questions.
+[Open the dedicated Step 7 workspace](steps/07_prepare_submission/README.md) for instructions, implementation references, acceptance checks, evidence, and handoff records.
 
 ## Data and model versions and output reuse
 

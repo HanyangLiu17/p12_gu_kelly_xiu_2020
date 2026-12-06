@@ -6,6 +6,8 @@ Project roadmap: [Seven-step project workflow](WORKFLOW.md) - inputs, outputs, h
 
 Progress tracker: [Step-by-step status and completion evidence](PROJECT_STATUS.md).
 
+Step workspaces: [Open a dedicated folder for each of the seven steps](steps/README.md).
+
 **Status: initial project scaffold. Replication results are not yet available.**
 
 ## Team
