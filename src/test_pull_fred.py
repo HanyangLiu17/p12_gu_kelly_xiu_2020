@@ -1,3 +1,5 @@
+"""Test the live FRED download and cached data loader."""
+
 import pandas as pd
 import pytest
 

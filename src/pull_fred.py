@@ -1,3 +1,5 @@
+"""Download, normalize, and load cached FRED macroeconomic and financial series."""
+
 from pathlib import Path
 
 import numpy as np

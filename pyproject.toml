@@ -1,7 +1,7 @@
 [project]
 name = "p12_gu_kelly_xiu_2020"
 version = "0.1.0"
-description = "FINM 32800 replication and update of Gu, Kelly, and Xiu (2020), with a proposed data-availability stress-testing extension."
+description = "FINM 32800 replication and update of Gu, Kelly, and Xiu (2020), with a proposed transaction-cost extension."
 authors = [
     { name = "Ivonne Li, Sally Cheng, Henry Liu, and Jiarui Feng", email = "hanyangliu@uchicago.edu" }
 ]
@@ -21,7 +21,7 @@ dependencies = [
     "paramiko==3.5.0",
     "plotly==5.24.1",
     "polars>=1.33,<2",
-    "pyarrow",
+    "pyarrow==20.0.0",
     "pytest==8.3.3",
     "python-decouple==3.8",
     "python-dotenv==1.0.1",
@@ -30,6 +30,7 @@ dependencies = [
     "ruff",
     "black==24.8.0",
     "scikit-learn==1.5.2",
+    "torch==2.5.1",
     "scipy==1.12.0",
     "seaborn==0.13.2",
     "statsmodels==0.14.4",
@@ -47,6 +48,8 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests", "src/test_misc_tools.py"]
 filterwarnings = ["ignore::Warning"]
 
 [tool.ruff]

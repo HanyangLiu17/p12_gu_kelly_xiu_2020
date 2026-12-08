@@ -1,0 +1,63 @@
+{
+  "sample": "Historical sample",
+  "profile": "course",
+  "committed_end_return": "2025-12",
+  "periods": {
+    "original": {
+      "first_return": "1987-01",
+      "last_return": "2016-12",
+      "forecast_months": 360,
+      "r2_oos_pct": {
+        "OLS": -5261.902536178403,
+        "OLS-3": 0.223612621351843,
+        "PLS": 0.3190990899050283,
+        "PCR": 0.3084368140413351,
+        "ENet": 0.1598502823361047,
+        "GLM": 0.1027257101297807,
+        "RF": 0.2750673014755844,
+        "GBRT": -0.1553444663588088,
+        "NN1": 0.3601711625270898,
+        "NN2": 0.3001017813255791,
+        "NN3": 0.3007461416247858,
+        "NN4": 0.375435449050665,
+        "NN5": 0.4682736569686763
+      },
+      "validation": {
+        "pass": 757,
+        "outside tolerance": 535,
+        "missing": 3
+      }
+    },
+    "update": {
+      "first_return": "2017-01",
+      "last_return": "2025-12",
+      "forecast_months": 108,
+      "r2_oos_pct": {
+        "OLS": -2.311448241331049,
+        "OLS-3": 0.0183737812642248,
+        "PLS": -0.0691047884008533,
+        "PCR": -0.0085254234937437,
+        "ENet": -0.111308043161995,
+        "GLM": 0.0268156892353044,
+        "RF": 0.0582913496867787,
+        "GBRT": -0.0754286663485537,
+        "NN1": -0.0134722654552721,
+        "NN2": -0.0752776437221269,
+        "NN3": -0.0065421633318241,
+        "NN4": -0.0518386237293944,
+        "NN5": 0.0134688622665524
+      },
+      "validation": {
+        "pass": 9
+      }
+    }
+  },
+  "snapshot_manifest": {
+    "provider": "CRSP and Compustat via WRDS"
+  },
+  "public_providers": [
+    "Welch\u2013Goyal",
+    "Kenneth French Data Library",
+    "FRED"
+  ]
+}

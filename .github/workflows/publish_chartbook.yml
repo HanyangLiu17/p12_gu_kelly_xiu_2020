@@ -1,0 +1,64 @@
+name: Publish historical ChartBook
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Historical profile in the reviewed aggregate package
+        required: true
+        type: choice
+        options:
+          - course
+          - diagnostic
+        default: course
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install the rendering tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y latexmk texlive-latex-extra
+          uv sync --locked --python 3.12
+      - name: Build Pages from approved aggregate exhibits
+        env:
+          GKX_PUBLISH_PROFILE: ${{ inputs.profile }}
+        run: |
+          uv run --locked python src/gkx_site_publication.py publication/p12 "$RUNNER_TEMP/gkx-aggregate" --profile "$GKX_PUBLISH_PROFILE"
+          uv run --locked python src/gkx_report.py pdf "$RUNNER_TEMP/gkx-aggregate"
+          uv run --locked python src/gkx_report.py site "$RUNNER_TEMP/gkx-aggregate" --site-dir "$RUNNER_TEMP/gkx-site"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/gkx-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,3 +1,5 @@
+"""Export public repo rate data and chart rates relative to federal funds targets."""
+
 from settings import config
 
 OUTPUT_DIR = config("OUTPUT_DIR")

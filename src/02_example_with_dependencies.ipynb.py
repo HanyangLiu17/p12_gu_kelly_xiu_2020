@@ -25,6 +25,8 @@
 #   - Since we want to use Jupyter Notebooks for exploratory reports, we want to keep fully-computed versions of the notebook (with the output intact). However, earlier I said that I strip the notebook of its output before committing to version control. Well, to keep the output, every time PyDoit runs the notebook, it outputs an HTML version of the freshly run notebook and saves that HTML report in the `output` directory. That way, you will be able to view the finished report at any time without having to open Jupyter.
 
 # %%
+"""Demonstrate notebook dependencies by loading cached FRED data and saving a GDP plot."""
+
 from pathlib import Path
 
 from matplotlib import pyplot as plt

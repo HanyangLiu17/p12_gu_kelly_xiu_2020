@@ -1,6 +1,6 @@
 [project]
 name = "Empirical Asset Pricing via Machine Learning"
-description = "FINM 32800 P12: replication, sample update, and proposed data-availability stress tests. Initial scaffold; results pending."
+description = "FINM 32800 P12: point-in-time replication and out-of-sample update of Gu, Kelly and Xiu (2020)."
 maintainer = "Henry Liu"
 contributors = ["Ivonne Li", "Sally Cheng", "Henry Liu", "Jiarui Feng"]
 os_compatibility = ["Windows", "Linux", "macOS"]
@@ -9,7 +9,108 @@ requires_chartbook = ">=0.4.0"
 [scripts]
 build = "doit"
 
-# Register project notebooks, dataframes, and charts when their build tasks exist.
-[notebooks]
-[dataframes]
-[charts]
+[notebooks.data_tour]
+name = "Cleaned data and forecasts"
+path = "data_tour.ipynb"
+
+[dataframes.forecast_accuracy]
+name = "Stock forecast accuracy"
+path = "table_01.csv"
+sources = ["CRSP returns and monthly GKX forecasts"]
+docs = "Stock forecast accuracy"
+
+[dataframes.forecast_comparisons]
+name = "Forecast comparison tests"
+path = "table_03.csv"
+sources = ["CRSP returns and monthly GKX forecasts"]
+docs = "Forecast comparison tests"
+
+[dataframes.macro_importance]
+name = "Macro predictor importance"
+path = "table_04.csv"
+sources = ["Welch–Goyal predictors and annual-model ablations"]
+docs = "Macro predictor importance"
+
+[dataframes.portfolio_accuracy]
+name = "Portfolio forecast accuracy"
+path = "table_05.csv"
+sources = ["CRSP, Compustat and Kenneth French"]
+docs = "Portfolio forecast accuracy"
+
+[dataframes.decile_performance]
+name = "Prediction-sorted portfolio returns"
+path = "table_07.csv"
+sources = ["CRSP returns and monthly GKX forecasts"]
+docs = "Prediction-sorted portfolio returns"
+
+[dataframes.portfolio_risk]
+name = "Portfolio risk and turnover"
+path = "table_08.csv"
+sources = ["CRSP returns and Kenneth French factor series"]
+docs = "Portfolio risk and turnover"
+
+[dataframes.characteristic_importance]
+name = "Characteristic ablation shares"
+path = "figure_04_data.csv"
+sources = ["CRSP/Compustat panel and annual model fits"]
+docs = "Characteristic ablation shares"
+
+[dataframes.characteristic_ranks]
+name = "Characteristic importance ranks"
+path = "figure_05_data.csv"
+sources = ["CRSP/Compustat panel and annual model fits"]
+docs = "Characteristic importance ranks"
+
+[dataframes.cumulative_returns]
+name = "Cumulative returns"
+path = "figure_09.csv"
+sources = ["CRSP, Welch–Goyal and FRED"]
+docs = "Cumulative returns"
+
+[dataframes.annual_coverage]
+name = "Pre-imputation feature coverage"
+path = "coverage_yearly.csv"
+sources = ["CRSP and Compustat feature observations"]
+docs = "Pre-imputation feature coverage"
+
+[dataframes.decade_coverage]
+name = "Pre-imputation feature coverage by decade"
+path = "table_coverage.csv"
+sources = ["CRSP and Compustat feature observations"]
+docs = "Observed characteristic cells and eligible stock-month cells by decade and reporting frequency."
+
+[dataframes.validation]
+name = "Validation outcomes"
+path = "validation.csv"
+sources = ["GKX published benchmarks and Kenneth French and Welch–Goyal references"]
+docs = "Validation outcomes"
+
+[charts.figure_04]
+name = "Figure 4. The largest ablation effects show which signals each model relies on."
+path = "figure_04.html"
+dataframe = "characteristic_importance"
+docs = "Figure 4. The largest ablation effects show which signals each model relies on."
+
+[charts.figure_05]
+name = "Figure 5. Darker cells indicate higher average annual importance ranks."
+path = "figure_05.html"
+dataframe = "characteristic_ranks"
+docs = "Figure 5. Darker cells indicate higher average annual importance ranks."
+
+[charts.table_04_chart]
+name = "Table 4. Macro predictor importance"
+path = "table_04_chart.html"
+dataframe = "macro_importance"
+docs = "Grouped bars show each model's importance shares for the eight macro predictors."
+
+[charts.figure_09]
+name = "Figure 9. Cumulative log excess returns"
+path = "figure_09.html"
+dataframe = "cumulative_returns"
+docs = "Cumulative log excess returns for the highest and lowest value-weighted forecast deciles and the S&P 500 benchmark."
+
+[charts.figure_coverage]
+name = "Annual pre-imputation coverage by reporting frequency reveals gaps in source history."
+path = "figure_coverage.html"
+dataframe = "annual_coverage"
+docs = "Annual pre-imputation coverage by reporting frequency reveals gaps in source history."
