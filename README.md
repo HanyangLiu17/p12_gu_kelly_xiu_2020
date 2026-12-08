@@ -496,14 +496,16 @@ This retry starts the optimizer again; it does not resume coefficients from
 iteration 10,000. Failed logs and previous results remain intact. A completed
 first-year retry still does not satisfy the full-period table requirements.
 
-### Proposed GLM timeout recovery with checkpoints
+### Approved GLM timeout recovery with checkpoints
 
-This recovery is prepared for review and has **not been launched**. The new
+The user approved the 24-hour/checkpoint recovery on 2026-12-08. It has
+**not yet been confirmed launched on Midway**. The new
 version retains the original APG steps, Huber loss, spline/scaling conventions,
 ten penalties, 10,000-iteration cap per penalty and `1e-7` full-row certificate.
 Its statistical protocol file remains unchanged. IRLS is not used. The runtime
-proposal is 24 rather than 12 hours for one 8-CPU/64-GB GLM allocation, subject
-to user approval and a successful Slurm dry run.
+budget is at most 24 rather than 12 hours for one 8-CPU/64-GB GLM allocation,
+subject to a successful Slurm dry run. The implementation passed 142 project
+checks locally and the Python 3.9/3.12 CI checks before approval.
 
 The previous failed GLM attempt did not save intermediate coefficients. They
 cannot be recovered from validation scores in its log. The first retry must
@@ -515,7 +517,7 @@ an incomplete file without a valid receipt is never used. Iteration counts
 continue toward the same 10,000 total, and the original full-row certificate
 is checked before accepting either a newly converged or reused candidate.
 
-After approval, launch once on Midway:
+Launch once on Midway:
 
 ```bash
 "$HOME/.venvs/p12/bin/python" scripts/start_glm_checkpoint_retry.py --panel-job 64604480 --inputs-job 64614830 --failed-job 64748702 --hours 24
