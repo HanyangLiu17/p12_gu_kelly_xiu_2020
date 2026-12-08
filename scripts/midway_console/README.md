@@ -2,15 +2,11 @@
 
 Start on the computer where you want the browser and downloaded files. Midway runs the fits. The local process maintains an SSH session for Slurm queries and file transfer. The console dispatcher and a newly requested WRDS campaign each have their own remote tmux session.
 
-## Start in Windows PowerShell
+## Start the console
 
-```powershell
-Set-Location 'D:\finm32800\p12-gkx-implementation'
-.\.venv\Scripts\python.exe -m pip install "paramiko==3.5.0"
-.\.venv\Scripts\python.exe .\scripts\midway_console\app.py
-```
+The project README has copyable commands for [Windows PowerShell](../../README.md#windows-powershell) and [macOS Terminal](../../README.md#macos-terminal), including an SSH login check. The local launcher needs Git and Python 3.12 with Paramiko. The full project environment also supports `python -m doit midway_console`.
 
-Python 3.12, Git on PATH, and the existing project Python environment on Midway are required. A local Python installation with Paramiko suffices for the launcher. The full project environment also supports `python -m doit midway_console`. Windows OpenSSH Client provides the interactive WRDS terminal. On first use confirm the SSH host fingerprint with RCC or a trusted existing connection. Answer the Midway password and Duo prompts in PowerShell. For public-key-only logins load your key into the SSH agent. The browser opens a private localhost address. Keep the terminal open while using the browser. Relaunch after a lost SSH connection. Existing Slurm allocations and the remote dispatcher continue after the local process exits.
+Use `--user` for your CNetID and `--remote-python` if your project environment on Midway is at a different path from the default below. On first use, confirm the SSH host fingerprint with RCC or a trusted existing connection. Answer the Midway password and Duo prompts in the terminal. For public-key-only logins, load your key into the SSH agent. The browser opens a private localhost address. Keep the terminal open while using the browser. Relaunch after a lost SSH connection. Existing Slurm allocations and the remote dispatcher continue after the local process exits.
 
 | Option | Project default or meaning |
 | --- | --- |
@@ -47,7 +43,7 @@ For trees, use a shared fit for different tree counts at the same GBRT depth/rat
 
 ## Refresh data and inspect provenance
 
-**Data & access → Start / reconnect** starts the existing acquisition → preparation → year/model fits → reporting pipeline in a named campaign. On its owner login node, **Open WRDS terminal** attaches to the live tmux prompt. Enter your WRDS password there and approve its Duo challenge. Native SSH may also ask for Midway authentication. Detach with Ctrl+B then D. For an existing snapshot no WRDS sign-in is needed.
+**Data & access → Start / reconnect** starts the acquisition → preparation → year/model fits → reporting pipeline in a named campaign. On Windows, **Open WRDS terminal** opens an SSH window. On macOS, paste the displayed SSH command into a second Terminal window. The command attaches to the campaign's tmux session on its owner login node. Complete any Midway SSH prompts, then enter your WRDS password and approve its Duo challenge. Detach with Ctrl+B then D. Existing snapshots can be inspected directly.
 
 The data-source table gives the dataset, key, use, observed file count/size and path, and coverage or receipt information when available. **Inspect metadata** reads only Parquet footers and the manifest. SHA-256 values in this display are the declared digests. The worker verifies the snapshot content before its first use and rechecks changed file stamps. The coverage report distinguishes the date being requested from the last consecutive supported labelled return month and the last month with all exhibit inputs. An incomplete calendar month and missing lagged macro or report series can make those dates different.
 

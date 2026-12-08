@@ -10,13 +10,70 @@ Open `ARCHITECTURE.md` in the project root for the illustrated Chinese source gu
 
 ## Run on Midway3
 
-Start the private English operations console from a local checkout with Python 3.12.
+The English console shows Slurm jobs and resource limits, compares saved validation scores, and schedules experiments by forecast year, model and parameter set. Start it on the computer where you want the browser to open. You need Git, Python 3.12 and a checkout of `jiarui/gkx-replication-v3`.
+
+### Windows PowerShell
+
+Set the path to your checkout and enter your own UChicago CNetID.
 
 ```powershell
-.\.venv\Scripts\python.exe .\scripts\midway_console\app.py
+$repo = 'D:\finm32800\p12-gkx-implementation'
+$python = Join-Path $repo '.venv\Scripts\python.exe'
+$cnetid = Read-Host 'Your UChicago CNetID'
+& $python --version
 ```
 
-The console discovers prepared data and existing campaigns, compares saved validation scores and submits new Slurm experiments. The operator guide includes authentication, paths, job controls and recovery. [Midway console guide](scripts/midway_console/README.md)
+**From a Git checkout**, install the SSH dependency once and start the console. Using the full interpreter path also works when typing `py` opens VS Code or the Windows app picker.
+
+```powershell
+& $python -m pip install 'paramiko==3.5.0'
+& $python (Join-Path $repo 'scripts\midway_console\app.py') --user $cnetid
+```
+
+**If you already use the ZIP kit**, set `$repo`, `$python` and `$cnetid` as above and run the launcher below. For a fresh extraction, unpack `GKX_Midway_Console.zip` into `$env:LOCALAPPDATA\GKX-Midway-Console` first. The launcher sets up its SSH dependency on first use and reuses it on later starts.
+
+```powershell
+$kit = Join-Path $env:LOCALAPPDATA 'GKX-Midway-Console'
+& $python (Join-Path $kit 'start_console.py') --repo $repo --user $cnetid
+```
+
+### macOS Terminal
+
+Open Terminal. For a first checkout, run these two commands. If you already have the branch, open Terminal in its repository root.
+
+```sh
+git clone --branch jiarui/gkx-replication-v3 https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
+cd p12_gu_kelly_xiu_2020
+```
+
+Prepare the local SSH client once. If the checkout already has a Python 3.12 `.venv`, skip the first line. If `python3.12` is missing and you use Homebrew, install it with `brew install python@3.12`. [Homebrew Python 3.12](https://formulae.brew.sh/formula/python@3.12)
+
+```sh
+python3.12 -m venv .venv
+./.venv/bin/python -m pip install 'paramiko==3.5.0'
+```
+
+Launch from the repository root each time. Replace `YOUR_CNETID` with your UChicago username, even if your Mac has a different login name.
+
+```sh
+./.venv/bin/python scripts/midway_console/app.py --user YOUR_CNETID
+```
+
+If you received the ZIP kit and extracted it into `~/Downloads/GKX_Midway_Console/`, you can use its launcher from the root of your Git checkout.
+
+```sh
+python3.12 "$HOME/Downloads/GKX_Midway_Console/start_console.py" --repo "$PWD" --user YOUR_CNETID
+```
+
+### Sign in and open the dashboard
+
+At the Midway `Password:` prompt, enter your UChicago CNetID password (typing is invisible), then follow the UChicago Duo prompt. After login and deployment, the console prints a private `http://127.0.0.1` link and opens your browser. Keep the launching terminal open while using the dashboard. Existing snapshots can be inspected immediately. For a fresh data download, add `--wrds-user YOUR_WRDS_ID` to your launch command. On macOS, copy the `ssh -tt …` command shown in **Data & access** into a second Terminal window to reach the WRDS password and Duo prompt.
+
+**If you see `AuthenticationException: Authentication failed` before the browser opens**, test the same account in your terminal. In PowerShell run `ssh.exe "$cnetid@midway3.rcc.uchicago.edu"`. On macOS run `ssh YOUR_CNETID@midway3.rcc.uchicago.edu` with your CNetID.
+
+If you reach a Midway shell prompt, type `exit` and run your console launch command again. The console makes its own SSH connection. If only the console fails, note whether each client showed a Duo prompt and record the final error line. If OpenSSH also rejects the password before Duo, verify your CNetID sign-in with UChicago. The launcher's `deploying Git` message appears before authentication succeeds. A failure at this step leaves your running Slurm jobs in place. [RCC SSH guide](https://docs.rcc.uchicago.edu/connection/ssh/main/)
+
+For remote paths, scheduling, checkpoint recovery and reconnecting to jobs started under an earlier Git revision, see the [Midway console guide](scripts/midway_console/README.md).
 
 ## Team
 
