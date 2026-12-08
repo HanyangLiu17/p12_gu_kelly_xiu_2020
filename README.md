@@ -159,6 +159,8 @@ GitHub Actions runs the synthetic pipeline on every push and PR. After merging, 
 
 ## Historical data and computing
 
+To refresh WRDS and public inputs, inspect published fits, and run one resumable Slurm job per model and forecast year, use the [Midway automation guide](scripts/midway_latest/README.md).
+
 Install `python -m pip install -r requirements.txt` for the WRDS client and team template tooling. Copy `.env.example` to `.env` if the machine needs local path overrides. The default WRDS username is `jiaruifeng`; override with `WRDS_USERNAME` or the prepare command's `--wrds-user`. Authorization and authentication occur only on an explicit real preparation. Source cache, fitted weights and licensed data belong on authorized local or shared storage outside Git. Confirm external-host data permissions with the institution and vendors before transferring licensed files.
 
 ```bash

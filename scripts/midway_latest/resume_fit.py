@@ -1,0 +1,175 @@
+"""Persistent validation candidates and resumable sklearn Huber boosting paths."""
+
+import copy
+import pickle
+import time
+import numpy as np
+from common import events
+from wrds_format import staged
+
+
+def store(path, obj):
+    with staged(path) as tmp, tmp.open("wb") as f:
+        pickle.dump(obj, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def load(path):
+    with path.open("rb") as f:
+        return pickle.load(f)
+
+
+def enable(work):
+    from gkx import training
+    from gkx.models import GradientBoostingRegressor
+
+    original = training.fit_best
+    from pathlib import Path
+    from common import digest
+    import gkx.models
+
+    compatible = (
+        digest(Path(gkx.models.__file__))
+        == "27b2e147c4052087da359945b314fab416461f08e8e8524a0ed312d9c6c83faa"
+    )
+    if not compatible:
+        events(
+            "Local estimator code differs from the validated release; using its native candidate selection and saving the selected fit."
+        )
+    work.mkdir(exist_ok=True, parents=True)
+
+    def fit_best(name, xt, yt, xv, yv, candidates, three, profile, debug, seed, device):
+        all_done = work / "selected.pkl"
+        if all_done.is_file():
+            return load(all_done)
+        if not compatible or name in ("PLS", "PCR", "OLS", "OLS-3"):
+            result = original(
+                name, xt, yt, xv, yv, candidates, three, profile, debug, seed, device
+            )
+        else:
+            if name == "GBRT":
+                groups = {}
+                for p in candidates:
+                    groups.setdefault((p["depth"], p["learning_rate"]), []).append(p)
+                groups = [groups[k] for k in sorted(groups)]
+            else:
+                groups = [[p] for p in candidates]
+            best_loss = float("inf")
+            best = None
+            scores = []
+            for i, group in enumerate(groups):
+                prefix = work / f"candidate-{i}"
+                result_file = prefix.with_suffix(".pkl")
+                if not result_file.is_file():
+                    if name == "GBRT":
+                        stage = work / f"boost-{i}.pkl"
+                        p = group[0]
+                        clf = (
+                            load(stage)
+                            if stage.exists()
+                            else GradientBoostingRegressor(
+                                loss="huber",
+                                alpha=0.999,
+                                max_depth=p["depth"],
+                                learning_rate=p["learning_rate"],
+                                random_state=seed,
+                                warm_start=True,
+                            )
+                        )
+                        n = getattr(clf, "n_estimators_", 0)
+                        final = max(p["trees"] for p in group)
+                        while n < final:
+                            n = min(n + 5, final)
+                            clf.set_params(n_estimators=n)
+                            clf.fit(xt, yt)
+                            store(stage, clf)
+                            events(
+                                f"GBRT path {i + 1}/{len(groups)}: {n}/{final} trees"
+                            )
+                        wanted = {p["trees"]: p for p in group}
+                        losses = []
+                        for n, yhat in enumerate(clf.staged_predict(xv), 1):
+                            if n in wanted:
+                                mse = float(np.mean((yhat.astype(float) - yv) ** 2))
+                                if not np.isfinite(mse):
+                                    raise FloatingPointError("Nonfinite validation MSE")
+                                losses.append(
+                                    {"params": wanted[n], "validation_mse": mse}
+                                )
+                        chosen = min(losses, key=lambda s: s["validation_mse"])[
+                            "params"
+                        ]
+                        fit = copy.copy(clf)
+                        n = chosen["trees"]
+                        fit.estimators_ = fit.estimators_[:n].copy()
+                        fit.n_estimators = fit.n_estimators_ = n
+                        fit.warm_start = False
+                        part = (fit, chosen, losses)
+                    else:
+                        part = original(
+                            name,
+                            xt,
+                            yt,
+                            xv,
+                            yv,
+                            group,
+                            three,
+                            profile,
+                            debug,
+                            seed,
+                            device,
+                        )
+                    store(result_file, part)
+                    if name == "GBRT":
+                        stage.unlink(missing_ok=True)
+                    events(f"{name} candidate group {i + 1}/{len(groups)} checkpointed")
+                fit, selected, history = load(result_file)
+                scores.extend(history)
+                loss = min(s["validation_mse"] for s in history)
+                if loss < best_loss:
+                    best, best_p, best_loss = fit, selected, loss
+            result = (best, best_p, scores)
+        store(all_done, result)
+        for path in work.glob("candidate-*.pkl"):
+            path.unlink()
+        return result
+
+    training.fit_best = fit_best
+    # Keep the repository's exact math and loop order. Only the accumulator is persisted.
+    # Fail explicitly on an unsupported Midway source layout.
+    import inspect, textwrap
+
+    src = textwrap.dedent(inspect.getsource(training.model_artifacts))
+    old = "        delta_sse = np.zeros(len(groups))\n        for i in range(0, len(yt), 4096):"
+    new = """        progress = work / "ablation.pkl"
+        if progress.is_file():
+            offset, delta_sse = load(progress)
+        else:
+            offset, delta_sse = 0, np.zeros(len(groups))
+        last_save = time.monotonic()
+        for i in range(offset, len(yt), 4096):"""
+    anchor = "        denom = np.square(yt.astype(float)).sum()"
+    insertion = """            if time.monotonic() - last_save >= 180 or i + 4096 >= len(yt):
+                store(progress, (min(i + 4096, len(yt)), delta_sse))
+                last_save = time.monotonic()
+                events(f"{name} importance: {min(i+4096,len(yt))}/{len(yt)} rows")
+"""
+    if src.count(old) != 1 or src.count(anchor) != 1:
+        events("Using the local working tree’s original importance calculation.")
+        return
+    ns = {
+        **vars(training),
+        "work": work,
+        "load": load,
+        "store": store,
+        "time": time,
+        "events": events,
+    }
+    exec(
+        compile(
+            src.replace(old, new).replace(anchor, insertion + anchor),
+            "<gkx-durable-artifacts>",
+            "exec",
+        ),
+        ns,
+    )
+    training.model_artifacts = ns["model_artifacts"]
