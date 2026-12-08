@@ -462,6 +462,16 @@ does not establish runtime on the full empirical Midway panel.
 
 Continue using `show_direct_progress.py --panel-job 64604480`. It combines the
 original and CPU-recovery model receipts and reports live Slurm allocations.
+For routine checks, add `--compact` to show completion counts, the newest CPU
+controller, active model names/job IDs, and the latest failure of any unfinished
+model without replaying historical tracebacks:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/show_direct_progress.py --panel-job 64604480 --compact
+```
+
+The original detailed output and all old logs remain available. A created tmux
+session alone does not establish that a Slurm allocation has started.
 Tmux sessions are local to a login host: a session launched on login1 need not
 be visible after SSH assigns login6. Missing local visibility is reported as
 unknown controller liveness, rather than a stopped remote session. See the
