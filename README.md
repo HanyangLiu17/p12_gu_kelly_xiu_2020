@@ -324,6 +324,14 @@ select; validation is never pooled back into estimation. All formal neural
 calls retain ten ensemble members. The annual kernels have numerical checks;
 historical annual model jobs and Tables 1/3/5 remain pending.
 
+Here, "full grid" means every point in the preregistered repository grid.
+It does not establish equality with every point of the authors' empirical
+search. Table A.5 gives ranges and some fixed settings; exact discretization,
+Huber calibration inputs, extra input scaling and spline-knot conventions still
+require reconciliation with the authors' implementation. Independent numeric
+checks and a structurally valid panel do not establish stock-by-stock equality
+with the authors' frozen characteristic panel.
+
 With the corrected panel and independent neural environment ready,
 `scripts/submit_model_pilot.py --panel-job 64604480`
 schedules the full 1987 test year for all 13 models. The CPU array uses two
