@@ -187,3 +187,10 @@ def task_site():
             for name in ("index.html", "results/index.html", "results/report.pdf")
         ],
     }
+
+def task_midway_console():
+    """Open the local SSH operations console on request."""
+    from doit.tools import Interactive
+
+    return {"actions": [Interactive([sys.executable, str(ROOT / "scripts/midway_console/app.py")], shell=False)],
+            "verbosity": 2}

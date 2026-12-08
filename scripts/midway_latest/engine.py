@@ -403,8 +403,38 @@ def fit(y, n):
     shutil.rmtree(work, ignore_errors=True)
 
 
-def reports():
+def score_forecast(truth, predictions, y, n):
+    """Monthly sufficient statistics using the realized labels on exactly the forecast keys."""
     import numpy as np
+    import pandas as pd
+
+    f = pd.read_csv(predictions, parse_dates=["date"])
+    if len(f) != len(truth) or not f.model.eq(n).all():
+        raise ValueError(f"Wrong forecast count or identity {y}/{n}")
+    f = f.merge(
+        truth,
+        on=["date", "permno"],
+        validate="one_to_one",
+        how="left",
+        indicator=True,
+    )
+    if not f["_merge"].eq("both").all() or not np.isfinite(f.prediction).all():
+        raise ValueError(f"Wrong forecast keys or values {y}/{n}")
+    f = f.loc[np.isfinite(f.excess_return)].copy()
+    f["sse"] = (f.prediction - f.excess_return) ** 2
+    f["zero_sse"] = f.excess_return**2
+    tab = (
+        f.groupby("date")
+        .agg(
+            n=("sse", "size"), sse=("sse", "sum"), zero_sse=("zero_sse", "sum")
+        )
+        .reset_index()
+    )
+    tab["model"] = n
+    return tab
+
+
+def reports():
     import pandas as pd
 
     from gkx.pipeline import report as module
@@ -424,32 +454,7 @@ def reports():
             columns=["target_date", "permno", "excess_return"],
         ).rename(columns={"target_date": "date"})
         for n in NAMES:
-            f = pd.read_csv(
-                path / "years" / str(y) / n / "predictions.csv", parse_dates=["date"]
-            )
-            if len(f) != len(truth) or not f.model.eq(n).all():
-                raise ValueError(f"Wrong forecast count or identity {y}/{n}")
-            f = f.merge(
-                truth,
-                on=["date", "permno"],
-                validate="one_to_one",
-                how="left",
-                indicator=True,
-            )
-            if not f["_merge"].eq("both").all() or not np.isfinite(f.prediction).all():
-                raise ValueError(f"Wrong forecast keys or values {y}/{n}")
-            f = f.loc[np.isfinite(f.excess_return)].copy()
-            f["sse"] = (f.prediction - f.excess_return) ** 2
-            f["zero_sse"] = f.excess_return**2
-            tab = (
-                f.groupby("date")
-                .agg(
-                    n=("sse", "size"), sse=("sse", "sum"), zero_sse=("zero_sse", "sum")
-                )
-                .reset_index()
-            )
-            tab["model"] = n
-            chunks.append(tab)
+            chunks.append(score_forecast(truth, path / "years" / str(y) / n / "predictions.csv", y, n))
     scores = pd.concat(chunks, ignore_index=True)
     expected = pd.period_range(f"{yrs[0]}-01", info["train_end"], freq="M")
     for n in NAMES:

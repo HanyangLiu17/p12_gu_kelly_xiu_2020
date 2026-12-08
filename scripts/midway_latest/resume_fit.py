@@ -18,6 +18,21 @@ def load(path):
         return pickle.load(f)
 
 
+def glm_design(x):
+    """Compute training quartiles and the native float32 basis with bounded temporaries."""
+    from gkx.models import spline_basis
+
+    knots = np.empty((3, x.shape[1]), dtype="float32")
+    for start in range(0, x.shape[1], 64):
+        cols = slice(start, start + 64)
+        knots[:, cols] = np.quantile(x[:, cols], (0.25, 0.5, 0.75), axis=0)
+    basis = np.empty((len(x), 4 * x.shape[1]), dtype="float32")
+    for start in range(0, len(x), 4096):
+        rows = slice(start, start + 4096)
+        basis[rows] = spline_basis(x[rows], knots)
+    return knots, basis
+
+
 def enable(work):
     from gkx import training
     from gkx.models import GradientBoostingRegressor
@@ -53,6 +68,7 @@ def enable(work):
                 groups = [groups[k] for k in sorted(groups)]
             else:
                 groups = [[p] for p in candidates]
+            prepared_glm = None
             best_loss = float("inf")
             best = None
             scores = []
@@ -104,6 +120,27 @@ def enable(work):
                         fit.n_estimators = fit.n_estimators_ = n
                         fit.warm_start = False
                         part = (fit, chosen, losses)
+                    elif name == "GLM":
+                        # Penalties share the training-only knots and design. Each fit keeps its own checkpoint.
+                        from gkx.models import proximal_fit
+
+                        if prepared_glm is None:
+                            prepared_glm = glm_design(xt)
+                        knots, features = prepared_glm
+                        params = group[0]
+                        fit = proximal_fit(
+                            features, yt, params["penalty"], knots, debug
+                        )
+                        pred = np.concatenate(
+                            [
+                                fit.predict(xv[j : j + 8192])
+                                for j in range(0, len(xv), 8192)
+                            ]
+                        )
+                        mse = float(np.mean((pred.astype(float) - yv) ** 2))
+                        if not np.isfinite(mse):
+                            raise FloatingPointError("Nonfinite validation MSE")
+                        part = fit, params, [{"params": params, "validation_mse": mse}]
                     else:
                         part = original(
                             name,
@@ -122,7 +159,9 @@ def enable(work):
                     if name == "GBRT":
                         stage.unlink(missing_ok=True)
                     events(f"{name} candidate group {i + 1}/{len(groups)} checkpointed")
-                fit, selected, history = load(result_file)
+                else:
+                    part = load(result_file)
+                fit, selected, history = part
                 scores.extend(history)
                 loss = min(s["validation_mse"] for s in history)
                 if loss < best_loss:

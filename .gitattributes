@@ -1,2 +1,3 @@
 *.sbatch text eol=lf
 scripts/midway_latest/** text eol=lf
+scripts/midway_console/** text eol=lf

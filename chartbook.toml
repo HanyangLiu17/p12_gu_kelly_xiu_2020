@@ -10,6 +10,7 @@ repo_url = "https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020"
 
 [scripts]
 build = "doit"
+midway_console = "python -m doit midway_console"
 
 [dataframes.table_01]
 name = "Table 1 · Individual-stock forecasting"

@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import pickle
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -89,12 +89,13 @@ def split(panel, year, validation_years, start):
 
 
 def model_artifacts(folder, fit, design, xt, yt, test, year, name):
-    predict = np.concatenate(
-        [
-            fit.predict(design.matrix(test.iloc[i : i + 8192]))
-            for i in range(0, len(test), 8192)
-        ]
-    )
+    if name == "OLS-3" and isinstance(fit, LinearFit) and fit.columns is not None:
+        columns = [design.characteristics[i] for i in fit.columns]
+        predict = fit.intercept + test[columns].to_numpy(dtype="float32") @ fit.beta
+    else:
+        predict = np.concatenate(
+            [fit.predict(design.matrix(test.iloc[i:i + 8192])) for i in range(0, len(test), 8192)]
+        )
     rows = pd.DataFrame(
         {
             "date": pd.to_datetime(test.target_date),
@@ -202,7 +203,12 @@ def train_year(
         if "OLS-3" in models
         else ()
     )
-    xt, xv = design.matrix(tr), design.matrix(va)
+    reduced = models == ("OLS-3",)
+    if reduced:
+        columns = [design.characteristics[i] for i in three]
+        xt, xv = (f[columns].to_numpy(dtype="float32") for f in (tr, va))
+    else:
+        xt, xv = design.matrix(tr), design.matrix(va)
     yt, yv = [f.excess_return.to_numpy(dtype="float32") for f in (tr, va)]
     threads = max(
         1, int(os.getenv("GKX_THREADS", os.getenv("SLURM_CPUS_PER_TASK", "1")))
@@ -213,7 +219,7 @@ def train_year(
         torch.set_num_threads(threads)
     with threadpool_limits(limits=threads):
         for name in models:
-            candidates = (grid or {}).get(name, model_grid(name, profile, debug))
+            candidates = grid[name] if grid and name in grid else model_grid(name, profile, debug)
             folder = Path(output) / str(year) / name
             folder.mkdir(parents=True, exist_ok=True)
             LOG.info(
@@ -231,12 +237,15 @@ def train_year(
                 xv,
                 yv,
                 candidates,
-                three,
+                (0, 1, 2) if reduced else three,
                 profile,
                 debug,
                 run_seed,
                 device,
             )
+            if reduced:
+                # Stored checkpoints predict on the standard full design during replay.
+                fit = replace(fit, columns=three)
             model_artifacts(folder, fit, design, xt, yt, te, year, name)
             meta = {
                 "year": year,

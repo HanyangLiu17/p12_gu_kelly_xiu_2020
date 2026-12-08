@@ -8,6 +8,16 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 Open `ARCHITECTURE.md` in the project root for the illustrated Chinese source guide. It follows one forecast from raw data to the paper exhibits, without installing Python.
 
+## Run on Midway3
+
+Start the private English operations console from a local checkout with Python 3.12.
+
+```powershell
+.\.venv\Scripts\python.exe .\scripts\midway_console\app.py
+```
+
+The console discovers prepared data and existing campaigns, compares saved validation scores and submits new Slurm experiments. The operator guide includes authentication, paths, job controls and recovery. [Midway console guide](scripts/midway_console/README.md)
+
 ## Team
 
 | Member | GitHub |

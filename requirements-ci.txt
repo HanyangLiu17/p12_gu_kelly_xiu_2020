@@ -1,5 +1,6 @@
 # Complete synthetic course pipeline (CPython 3.12). requirements.txt also installs the live data client.
 doit==0.36.0
+paramiko==3.5.0
 python-decouple==3.8
 pytest>=8.3,<10
 numpy==1.26.4

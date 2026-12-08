@@ -17,4 +17,5 @@ The public demonstration runs the complete forecast, portfolio and cost workflow
 project_overview/goals
 project_overview/data_sources
 project_overview/methodology
+project_overview/cluster_operations
 ```

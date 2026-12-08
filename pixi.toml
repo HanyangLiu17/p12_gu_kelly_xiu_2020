@@ -62,9 +62,11 @@ chartbook = "==0.5.1"
 
 
 wrds = ">=3.2.0"
+psycopg = { version = ">=3.1,<4", extras = ["binary"] }
 
 
 [tasks]
+midway-console = "python -m doit midway_console"
 run = "doit"
 test = "pytest -q"
 format = "ruff format . && ruff check --fix ."

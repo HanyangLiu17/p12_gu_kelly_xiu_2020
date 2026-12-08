@@ -357,8 +357,8 @@ def progress(key):
     )
 
 
-def terminal(key, item, st, code, p):
-    if marker(key):
+def terminal(key, item, st, code, p, *, done=None, checkpoint=None):
+    if (done or marker)(key):
         item["state"] = "DONE"
         return
     att = item["attempts"][-1]
@@ -381,7 +381,7 @@ def terminal(key, item, st, code, p):
             reason=f"{st} exit={code}; see logs/{att['token']}-{att.get('job', '?')}.log",
         )
         return
-    current = progress(key)
+    current = (checkpoint or progress)(key)
     made_progress = bool(current and current != att.get("progress", ""))
     if st == "OUT_OF_MEMORY":
         item["oom"] += 1
@@ -397,7 +397,8 @@ def terminal(key, item, st, code, p):
         item.update(state="WAIT", reason=f"{st}; retry planned")
 
 
-def reconcile(ledger, q, p):
+def reconcile(ledger, q, p, *, done=None, on_terminal=None):
+    is_done = done or marker
     active = {r[1]: (r[0], r[2], r[6]) for r in q}
     todo = [
         (k, v, v["attempts"][-1])
@@ -431,15 +432,15 @@ def reconcile(ledger, q, p):
             if state in TERMINAL:
                 if (
                     state == "COMPLETED"
-                    and not marker(key)
+                    and not is_done(key)
                     and now - a.setdefault("missing_since", now)
                     < min(120, p["accounting_grace_seconds"])
                 ):
                     continue
-                terminal(key, item, state, code, p)
+                (on_terminal or terminal)(key, item, state, code, p)
             else:
                 item["state"] = "SUBMITTED"
-        elif marker(key):
+        elif is_done(key):
             item["state"] = "DONE"
         elif now - a.setdefault("missing_since", now) >= p["accounting_grace_seconds"]:
             item.update(
@@ -602,7 +603,7 @@ def put(ledger):
     save(RUN / "ledger.json", ledger)
 
 
-def dispatch(key, item, p, parts, q, ledger, tests):
+def dispatch(key, item, p, parts, q, ledger, tests, *, job_args=None, checkpoint=None):
     choices = options(key, item, p, parts, q)
     if not choices:
         if not options(key, item, p, parts, []):
@@ -617,7 +618,7 @@ def dispatch(key, item, p, parts, q, ledger, tests):
     explanations = []
     temporary = False
     for _, name, c, m, minutes in choices:
-        opts = submit_args(p, name, c, m, minutes, token, key)
+        opts = (job_args or submit_args)(p, name, c, m, minutes, token, key)
         label = (p["account"], name, c, m, minutes)
         if label not in tests or tests[label][0] < time.time() - 1800:
             t = invoke("sbatch", "--test-only", *opts)
@@ -646,7 +647,7 @@ def dispatch(key, item, p, parts, q, ledger, tests):
             "GiB": m,
             "minutes": minutes,
             "submitted": time.time(),
-            "progress": progress(key),
+            "progress": (checkpoint or progress)(key),
         }
         item["state"] = "INTENT"
         item["attempts"].append(attempt)
