@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from gkx.artifacts import file_sha256
 from gkx.evaluation import MODEL_ORDER, table3_from_monthly_losses
 from gkx.fixed_portfolios import FixedPortfolioWeights, PORTFOLIOS
-from gkx.numerical_protocols import matching_forecasts, validate_budget_policy, verify_forecast
+from gkx.glm_lineage import matching_forecasts, verify_forecast
+from gkx.numerical_protocols import validate_budget_policy
 from gkx.streaming_evaluation import StreamingEvaluation
 from gkx.training_inputs import PanelSnapshot
 

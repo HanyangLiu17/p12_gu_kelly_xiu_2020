@@ -12,18 +12,21 @@ report is under `_data/panel_prepared/12b85f18ad1f0061b1015238/`, from job
 `64604480`. The independent formation audit passed with zero unresolved
 episodes, and all retained realized returns match the parent panel. The actual
 CUDA/checkpoint probe also passed. Shared input preparation completed in job
-`64614830`. On 2026-12-08 the user verified nine completed formal 1987 model
-receipts: OLS-3+H, PLS, PCR, ENet+H and NN1-NN5. The accelerated ENet+H fit
-completed in 4,469.5 seconds. A subsequent user snapshot on 2026-12-08
-confirmed GLM+H job `64748702` and RF job `64748701` running on compute nodes;
-GBRT+H is the remaining queued case in that two-worker recovery controller.
+`64614830`. On 2026-12-08 the user verified ten completed formal 1987 model
+receipts: OLS-3+H, PLS, PCR, ENet+H, RF and NN1-NN5. The accelerated ENet+H fit
+completed in 4,469.5 seconds. GLM+H job `64748702` subsequently reached
+`TIMEOUT` after 12:00:28 against a 12-hour limit. Its reported `ExitCode=0:0`
+does not override that state. The last supplied accounting snapshot shows
+GBRT+H job `64756346` still running at 07:42:59. The GLM log had passed the
+first nine penalties and was fitting the tenth; no complete GLM forecast is
+implied by those intermediate convergence records.
 The separately approved OLS iteration-budget controller was confirmed queued
 on the same date; it waits for that recovery run to end before allocating OLS.
 After the original CPU timeouts, accelerated OLS+H job `64640174` failed after
 10,000 iterations at a full-gradient stationarity of `1.42e-6`, above the
 declared `1e-7` tolerance. Its CPU controller stopped before starting GLM+H,
 RF or GBRT+H. The selected three-model recovery now continues independently
-of OLS+H. These four first-year fits, all subsequent years, full-period
+of OLS+H. The three remaining first-year fits, all subsequent years, full-period
 replication tables and transaction-cost empirical results remain pending.
 
 Aggregate A coverage CSV tables and PNG/SVG figures were generated successfully
@@ -492,6 +495,51 @@ protocol hash. Competing completed OLS fits require review.
 This retry starts the optimizer again; it does not resume coefficients from
 iteration 10,000. Failed logs and previous results remain intact. A completed
 first-year retry still does not satisfy the full-period table requirements.
+
+### Proposed GLM timeout recovery with checkpoints
+
+This recovery is prepared for review and has **not been launched**. The new
+version retains the original APG steps, Huber loss, spline/scaling conventions,
+ten penalties, 10,000-iteration cap per penalty and `1e-7` full-row certificate.
+Its statistical protocol file remains unchanged. IRLS is not used. The runtime
+proposal is 24 rather than 12 hours for one 8-CPU/64-GB GLM allocation, subject
+to user approval and a successful Slurm dry run.
+
+The previous failed GLM attempt did not save intermediate coefficients. They
+cannot be recovered from validation scores in its log. The first retry must
+therefore recompute those fits. This version commits immutable checkpoints for
+training Gram moments, completed penalties and every 250 nonconverged APG
+iterations. A resumed attempt restores the coefficients, momentum, backtracking
+step size and residual-screening state from the latest committed snapshot;
+an incomplete file without a valid receipt is never used. Iteration counts
+continue toward the same 10,000 total, and the original full-row certificate
+is checked before accepting either a newly converged or reused candidate.
+
+After approval, launch once on Midway:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/start_glm_checkpoint_retry.py --panel-job 64604480 --inputs-job 64614830 --failed-job 64748702 --hours 24
+```
+
+The controller requires both the exact original attempt and Slurm's `TIMEOUT`
+record, checks for an existing completed GLM forecast, verifies the larger
+runtime with `sbatch --test-only`, and uses `srun` for actual computation. It
+waits for the old GLM allocation to leave the queue and for a free slot among
+the two existing CPU slots. It can share those slots with the running GBRT and
+subsequent OLS without editing their code, plans or dependencies. A shared
+model-case lock prevents simultaneous GLM fits. The OLS iteration-budget
+controller remains as already approved and queued.
+
+All checkpoint arrays stay in ignored `_data/glm_checkpoints/`; old checkpoints
+and failed attempts are retained. The model identity explicitly records
+`training_gram_exact_huber_checkpoint_v1` and its additional source hashes.
+Progress/evaluation accept it alongside the frozen implementations only with
+the complete parameter grid and convergence certificates, and reject competing
+completed fits rather than choosing one based on test performance. Small
+fixtures verify identical coefficients/iterations and complete-grid predictions
+after interruption and resume. This is not yet a real-data runtime validation;
+24 hours does not guarantee convergence. Further retries require reviewing the
+saved attempt and explicitly passing `--resume`.
 
 For Huber loss, `H(r) = r^2 - max(abs(r)-delta, 0)^2`. Training-only Gram moments
 evaluate the quadratic term; conservative Cauchy-Schwarz bounds identify all

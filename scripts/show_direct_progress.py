@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src"))
 from gkx.direct_status import allocation_snapshot, session_snapshot
-from gkx.numerical_protocols import matching_forecasts
+from gkx.glm_lineage import matching_forecasts
 
 MODELS = ["OLS-3+H", "OLS+H", "PCR", "PLS", "ENet+H", "GLM+H", "RF", "GBRT+H", "NN1", "NN2", "NN3", "NN4", "NN5"]
 
