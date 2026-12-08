@@ -498,8 +498,13 @@ first-year retry still does not satisfy the full-period table requirements.
 
 ### Approved GLM timeout recovery with checkpoints
 
-The user approved the 24-hour/checkpoint recovery on 2026-12-08. It has
-**not yet been confirmed launched on Midway**. The new
+The user approved the 24-hour/checkpoint recovery on 2026-12-08 and confirmed
+`GLM_RETRY_CONTROLLER_STARTED` at `2026-12-08T20:28:18.172312+00:00`.
+The 24-hour Slurm dry run passed before the controller was created. The
+immediate user snapshot showed ten completed model receipts and only GBRT+H
+job `64756346` active at 08:06:40; a GLM compute allocation was not yet
+confirmed in that snapshot. A created background controller is not evidence
+that model fitting has started. The new
 version retains the original APG steps, Huber loss, spline/scaling conventions,
 ten penalties, 10,000-iteration cap per penalty and `1e-7` full-row certificate.
 Its statistical protocol file remains unchanged. IRLS is not used. The runtime
@@ -517,11 +522,18 @@ an incomplete file without a valid receipt is never used. Iteration counts
 continue toward the same 10,000 total, and the original full-row certificate
 is checked before accepting either a newly converged or reused candidate.
 
-Launch once on Midway:
+The recorded launch command is below. It has already been executed for this
+attempt and should not be repeated just to check progress:
 
 ```bash
 "$HOME/.venvs/p12/bin/python" scripts/start_glm_checkpoint_retry.py --panel-job 64604480 --inputs-job 64614830 --failed-job 64748702 --hours 24
 ```
+
+The controller session is `p12glm_a9def6b594510017` on `midway3-login4`.
+Its plan is `_output/cpu_recovery/a9def6b5945100177c05a372/plan.json`, and its
+log is `controller_c53aa1d1a66d4a97b8e593bc38029e7c.log` in that directory.
+Use the existing read-only progress command and that log to verify allocation
+and checkpoint progress; the OLS waiting session remains separately recorded.
 
 The controller requires both the exact original attempt and Slurm's `TIMEOUT`
 record, checks for an existing completed GLM forecast, verifies the larger
