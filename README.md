@@ -17,6 +17,8 @@ receipts: OLS-3+H, PLS, PCR, ENet+H and NN1-NN5. The accelerated ENet+H fit
 completed in 4,469.5 seconds. A subsequent user snapshot on 2026-12-08
 confirmed GLM+H job `64748702` and RF job `64748701` running on compute nodes;
 GBRT+H is the remaining queued case in that two-worker recovery controller.
+The separately approved OLS iteration-budget controller was confirmed queued
+on the same date; it waits for that recovery run to end before allocating OLS.
 After the original CPU timeouts, accelerated OLS+H job `64640174` failed after
 10,000 iterations at a full-gradient stationarity of `1.42e-6`, above the
 declared `1e-7` tolerance. Its CPU controller stopped before starting GLM+H,
@@ -451,18 +453,30 @@ source files, model receipts, failed attempts and raw data are retained.
 
 ### Approved OLS iteration-budget retry
 
-The user approved this numerical retry on 2026-12-08. It is implemented but
-has **not yet been confirmed launched on Midway**. The approved first-year-only
+The user approved this numerical retry and confirmed `OLS_BUDGET_QUEUED` on
+2026-12-08. Its detached waiting controller is running on `midway3-login1`;
+the supplied snapshot does **not** show an OLS compute allocation yet.
+The approved first-year-only
 cap is 50,000 rather than 10,000; the existing cached APG code,
 Huber objective, data, calibration, scaling and `1e-7` convergence tolerance
 remain unchanged. IRLS is not used. A larger cap does not guarantee convergence
 or the paper's empirical conclusions.
 
-Run this once on Midway:
+The recorded launch command is below. It has already been executed; do not
+repeat it for the current queue:
 
 ```bash
 "$HOME/.venvs/p12/bin/python" scripts/start_ols_apg_budget.py --panel-job 64604480 --inputs-job 64614830 --max-iterations 50000
 ```
+
+The waiting session is `p12ols_1258976397d4a145`; its plan is
+`_output/cpu_recovery/1258976397d4a1454d68133c/plan.json` and its controller log
+is `controller_0b48f6014bf1431b9160e168527cbebf.log` in that directory.
+The launch receipt is dated `2026-12-08T08:46:18.208360+00:00`. It depends on
+`_output/cpu_recovery/0ffe190e2cf6fad684f8b2ae/plan.json`. The same user snapshot
+still reports nine completed model receipts, GLM+H job `64748702` running for
+43:33 and RF job `64748701` running for 1:04:37. The displayed 10,000-iteration
+OLS error belongs to the earlier attempt, not this waiting controller.
 
 The detached controller waits for the currently selected GLM/RF/GBRT CPU
 controller to finish before allocating one OLS case, with the same
