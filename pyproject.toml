@@ -53,7 +53,7 @@ dependencies = [
 [tool.pytest.ini_options]
 pythonpath = ["src", "examples/chartbook"]
 # The FRED network example is retained in examples/chartbook/ and can be invoked explicitly.
-testpaths = ["tests", "examples/chartbook/test_misc_tools.py"]
+testpaths = ["tests", "examples/chartbook/test_misc_tools.py", "scripts/midway_latest/tests"]
 filterwarnings = ["ignore::Warning"]
 
 [tool.ruff]

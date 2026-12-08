@@ -1,21 +1,17 @@
 """Offline regression checks. GKX_REPO points to the project's year/model working tree."""
 
 import datetime as dt
-import os
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import common
+import controller as c
+import engine
 import numpy as np
 import pandas as pd
 import pytest
-
-KIT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(KIT))
-if os.getenv("GKX_REPO"):
-    sys.path.insert(0, str(Path(os.environ["GKX_REPO"]) / "src"))
-import common, controller as c, engine, sources, resume_fit
+import resume_fit
+import sources
 
 
 def test_clocks_and_interior(tmp_path, monkeypatch):
@@ -166,7 +162,7 @@ def test_retry_and_missing_artifacts(monkeypatch):
 
 
 def test_gbrt_resumed_equals_monolithic(tmp_path, monkeypatch):
-    from gkx import training, models
+    from gkx import models, training
 
     raw = np.random.RandomState(3)
     x = raw.normal(size=(90, 7)).astype("f4")

@@ -13,9 +13,9 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from common import USER
+
+from common import NAMES, RUN, USER, events, read, save
 from filelock import FileLock, Timeout
-from common import NAMES, RUN, events, read, save
 
 POLICY = {
     "account": "finm32800",
@@ -694,10 +694,10 @@ def tick(ledger, tests, parts_cache):
     if tasks["prepare"]["state"] == "DONE":
         info = read(RUN / "ready.json")
         # Interleave early publications and expensive late samples.
-        years = list(range(info["first_year"], info["last_year"] + 1))
+        years = collections.deque(range(info["first_year"], info["last_year"] + 1))
         order = []
         while years:
-            order.append(years.pop(0))
+            order.append(years.popleft())
             if years:
                 order.append(years.pop())
         for y in order:
@@ -737,9 +737,6 @@ def tick(ledger, tests, parts_cache):
         if dispatch(k, v, p, part, q, ledger, tests):
             submitted += 1
             active_items += 1
-        elif v["state"] == "WAIT":
-            # With a full partition or policy throttle, skip duplicate Slurm probes in this poll.
-            continue
     counts = collections.Counter(v["state"] for v in tasks.values())
     ledger.update(
         status="ACTIVE"
@@ -783,6 +780,25 @@ def reset(key):
         put(ledger)
 
 
+def log_path(key):
+    """Resolve the latest submission to the same %x-%j filename used by sbatch."""
+    ledger = RUN / "ledger.json"
+    if not ledger.is_file():
+        raise ValueError("No task ledger yet. Check logs/controller.log or run status.")
+    task = read(ledger)["tasks"].get(key)
+    if task is None:
+        raise ValueError(
+            f"No task {key} in this run yet. Use status to see scheduled work."
+        )
+    attempts = task["attempts"]
+    if not attempts or not attempts[-1].get("job"):
+        raise ValueError(
+            f"{key} ({task['state']}) has no assigned Slurm ID. Check status."
+        )
+    attempt = attempts[-1]
+    return RUN / "logs" / f"{attempt['token']}-{attempt['job']}.log"
+
+
 def status():
     if (RUN / "coverage.json").exists():
         x = read(RUN / "coverage.json")
@@ -820,7 +836,7 @@ def status():
         )
     for y in sorted({k.split("/")[0] for k in tasks if "/" in k}):
         done = [n for n in NAMES if tasks[f"{y}/{n}"]["state"] == "DONE"]
-        print(f"  {y}: {len(done):2}/13  " + ", ".join(done))
+        print(f"  {y}: {len(done):2}/{len(NAMES)}  " + ", ".join(done))
     for k, v in tasks.items():
         if v["state"] in ("BLOCKED", "UNKNOWN") or (
             v["state"] == "WAIT" and v.get("reason")
@@ -902,6 +918,8 @@ if __name__ == "__main__":
             sys.exit(loop())
         elif action == "status":
             status()
+        elif action == "log-path":
+            print(log_path(sys.argv[2]))
         elif action == "retry":
             reset(sys.argv[2])
         elif action == "limits":
@@ -925,3 +943,5 @@ if __name__ == "__main__":
             raise ValueError("Unknown command")
     except Timeout:
         sys.exit("A controller already holds the run lock. Use status or attach.")
+    except ValueError as exc:
+        sys.exit(str(exc))

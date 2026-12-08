@@ -1,13 +1,10 @@
 """Persist the ledger on each poll, including restart, OOM, existing outputs and final report."""
 
-import sys
 from collections import Counter
-from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import controller as c
 import common
+import controller as c
 
 
 def test_entire_dispatch_restarts_and_recovers(tmp_path, monkeypatch):

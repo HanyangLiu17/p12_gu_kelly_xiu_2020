@@ -1,18 +1,21 @@
 """Read-only legacy inventory, immutable data snapshots, year/model workers and reports."""
 
 import collections
+import csv
+import itertools
 import logging
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from common import USER
-from filelock import FileLock
+
 from common import (
     BASE,
     NAMES,
     RUN,
+    USER,
     config,
     digest,
     events,
@@ -22,6 +25,8 @@ from common import (
     set_clock,
     verify_code,
 )
+from filelock import FileLock
+from legacy_staging import check_model, inspect_staging
 
 
 def marked(folder):
@@ -37,21 +42,11 @@ def marked(folder):
     ):
         raise ValueError("invalid marker")
     for n in names:
-        sub = folder / n
-        if any(
-            not (sub / k).is_file() or (sub / k).stat().st_size == 0
-            for k in ("fit.json", "checkpoint.pkl", "predictions.csv", "importance.csv")
-        ):
-            raise ValueError(f"{n}: missing/empty artifact")
-        f = read(sub / "fit.json")
-        if (f["year"], f["model"]) != (year, n):
-            raise ValueError(f"{n}: wrong identity")
+        check_model(folder / n, year, n)
     return names
 
 
 def audit():
-    import subprocess
-
     if shutil.which("squeue"):
         p = subprocess.run(
             [
@@ -94,6 +89,8 @@ def audit():
                 print(
                     f"  {y}: {len(names)}/{len(NAMES)}  {', '.join(n for n in NAMES if n in names)}  aggregate={'yes' if y in aggregate else 'no'}"
                 )
+            if (prof / "years").is_dir():
+                inspect_staging(prof / "years")
     if not found:
         print("No structurally valid published model found.")
 
@@ -101,8 +98,6 @@ def audit():
 def result(year, model):
     if model not in NAMES:
         raise ValueError(f"Choose one of {NAMES}")
-    import csv
-
     found = False
     for root in roots():
         for prof in sorted((root / "_output/real").glob("*")):
@@ -114,7 +109,7 @@ def result(year, model):
                     continue
                 try:
                     names = marked(folder)
-                except (OSError, KeyError, ValueError):
+                except (OSError, KeyError, TypeError, ValueError):
                     continue
                 if model not in names:
                     continue
@@ -133,8 +128,6 @@ def result(year, model):
                     f.get("selected"),
                 )
                 with (sub / "predictions.csv").open() as pf:
-                    import itertools
-
                     for row in itertools.islice(csv.reader(pf), 4):
                         print(",".join(row))
                 break
@@ -204,22 +197,19 @@ def dated_years(root):
 def import_compatible():
     """Reuse only when old science signatures match and every input row through test end is identical in training order."""
     import pandas as pd
+
     from gkx.pipeline import _model_sources, _signature
     from gkx.pipeline.annual import completed_year
     from gkx.pipeline.artifacts import _install_directory
 
-    snap, dest, all_sig, new = context()
+    snap, _, _, new = context()
+    last_year = int(read(RUN / "coverage.json")["train_end"][:4])
     decisions = []
     for root in roots():
         if root == RUN:
             continue
         old = root / "_output/real" / config()["profile"]
-        yrs = dated_years(old)
-        yrs = [
-            y
-            for y in yrs
-            if 1987 <= y <= int(read(RUN / "coverage.json")["train_end"][:4])
-        ]
+        yrs = [y for y in dated_years(old) if 1987 <= y <= last_year]
         if not yrs:
             continue
         manifests = list((root / "_data/real").glob("*/manifest.json"))
@@ -347,8 +337,10 @@ def import_compatible():
 def prepare():
     import pandas as pd
     import sources
-    from gkx import data
     from prepare_resume import install
+
+    from gkx import data
+    from gkx.models import MODEL_NAMES
 
     cfg = sources.pack()
     set_clock(pd.Period(cfg["train_end"], freq="M").end_time)
@@ -373,9 +365,8 @@ def prepare():
     shutil.rmtree(cache, ignore_errors=True)
     _, path, sig, src = context()
     keys = {n: {"path": str(p), "signature": s} for n, (p, s) in src.items()}
-    models = tuple(__import__("gkx.models", fromlist=["MODEL_NAMES"]).MODEL_NAMES)
-    if models != NAMES:
-        raise ValueError(f"Unknown model list: {models}")
+    if tuple(MODEL_NAMES) != NAMES:
+        raise ValueError(f"Unknown model list: {MODEL_NAMES}")
     save(
         RUN / "ready.json",
         {
@@ -392,9 +383,10 @@ def prepare():
 
 
 def fit(y, n):
-    from gkx.pipeline.annual import completed_year, run_annual_jobs
-    from gkx.pipeline import _years
     from resume_fit import enable
+
+    from gkx.pipeline import _years
+    from gkx.pipeline.annual import completed_year, run_annual_jobs
 
     snap, _, _, src = context()
     path, sig = src[n]
@@ -414,8 +406,9 @@ def fit(y, n):
 def reports():
     import numpy as np
     import pandas as pd
-    from gkx.pipeline.model_tasks import assemble_years
+
     from gkx.pipeline import report as module
+    from gkx.pipeline.model_tasks import assemble_years
 
     snap, path, sig, src = context()
     info = read(RUN / "ready.json")
@@ -575,10 +568,6 @@ def main():
     if sys.argv[1] == "result":
         return result(int(sys.argv[2]), sys.argv[3])
     set_clock(config()["asof"])
-    if sys.argv[1] == "fetch":
-        from sources import download
-
-        return download()
     verify_code()
     if sys.argv[1] == "prepare":
         return prepare()

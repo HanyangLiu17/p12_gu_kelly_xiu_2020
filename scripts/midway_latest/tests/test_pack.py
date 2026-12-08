@@ -4,15 +4,12 @@ import csv
 import datetime as dt
 import os
 import shutil
-import sys
 import zipfile
 from pathlib import Path
-import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-if os.getenv("GKX_REPO"):
-    sys.path.insert(0, str(Path(os.environ["GKX_REPO"]) / "src"))
-import common, sources
+import common
+import pandas as pd
+import sources
 from wrds_format import catalog
 
 

@@ -147,7 +147,7 @@ On Linux/macOS use `python3.12 -m venv .venv`, `source .venv/bin/activate`, then
 
 | Command (after activating the environment) | Result |
 | --- | --- |
-| `python -m doit tests` | Offline research and inherited helper tests |
+| `python -m doit tests` | Offline research and helper tests, including the Midway automation suite on Linux |
 | `python -m doit prepare` | Seeded panel, pre-imputation counts and source SHA-256 manifest under `_data/debug/` |
 | `python -m doit train` | All annual fits, forecasts, ablations and checkpoint under `_output/debug/midway/years/2003/` |
 | `python -m doit report` | Paper, validation and proposed cost exhibits, executed data tour and portable PDF in `_output/debug/midway/exhibits/` |
@@ -159,7 +159,21 @@ GitHub Actions runs the synthetic pipeline on every push and PR. After merging, 
 
 ## Historical data and computing
 
-To refresh WRDS and public inputs, inspect published fits, and run one resumable Slurm job per model and forecast year, use the [Midway automation guide](scripts/midway_latest/README.md).
+### Refresh live data and train on Midway3
+
+From a Midway checkout of this branch, inspect the project and open the current campaign with the commands below. `audit` includes earlier experiments. `status` shows the selected run. Both commands can be used while training continues.
+
+```bash
+export GKX_ROOT="/project/finm32800/$USER/p12-gkx"
+export GKX_RUN="$GKX_ROOT/latest-run"
+KIT="$(git rev-parse --show-toplevel)/scripts/midway_latest/gkx.sh"
+bash "$KIT" audit
+bash "$KIT" status
+```
+
+For a new campaign, set your WRDS account and Python environment, then use `init`, `limits`, `start` and `attach`. The controller schedules one job per forecast year and model. The operator guide covers authentication, cutoffs, recovery, archiving older staged fits and retrieving scores. [Midway command guide](scripts/midway_latest/README.md)
+
+### Use a fixed data period or a static Slurm array
 
 Install `python -m pip install -r requirements.txt` for the WRDS client and team template tooling. Copy `.env.example` to `.env` if the machine needs local path overrides. The default WRDS username is `jiaruifeng`; override with `WRDS_USERNAME` or the prepare command's `--wrds-user`. Authorization and authentication occur only on an explicit real preparation. Source cache, fitted weights and licensed data belong on authorized local or shared storage outside Git. Confirm external-host data permissions with the institution and vendors before transferring licensed files.
 
@@ -199,7 +213,7 @@ files use hard links when supported and copies otherwise.
 
 On an authorized machine, the full course entry also accepts `python -m doit data=real profile=midway` or `python -m doit data=real profile=strict`. It prepares the data, fits all committed years or reuses matching completed array jobs, applies validation, compiles the report and writes the historical site to `_output/real/PROFILE/site/`. For Slurm jobs launched with a separate root, point both DATA_DIR and OUTPUT_DIR at that root's _data and _output when calling doit. The default public demo remains available separately. After scope and data-release review, the audited site's directory is the Pages upload artifact for the final historical release.
 
-Once the committed end year extends past 2016, the historical doit build also compiles separate original and update reports, audits both, and links both PDFs from its catalog. The initial scientific cutoff is December 2016. Commit a verified later end month in `src/settings.py` before building the update in a fresh root. Fit the contiguous annual sequence, including the prior December before an update-only report. Run `report --period original` and `report --period update` with the same data/profile/root options. Each prints the exhibit directory. Enforce the empirical thresholds with `python src/run_gkx.py audit --exhibits PATH_PRINTED_BY_REPORT`. If an observed value misses its threshold, the CSV preserves the estimate for diagnosis. Original-paper targets are evaluated only on the original 360-month period. The current release contains a runnable synthetic demonstration; historical replications, latest common month, compute agreement and instructor sign-off are pending.
+For the fixed-period workflow, once the committed end year extends past 2016, the historical doit build also compiles separate original and update reports, audits both, and links both PDFs from its catalog. The initial scientific cutoff is December 2016. Commit a verified later end month in `src/settings.py` before building the update in a fresh root. Fit the contiguous annual sequence, including the prior December before an update-only report. Run `report --period original` and `report --period update` with the same data/profile/root options. Each prints the exhibit directory. Enforce the empirical thresholds with `python src/run_gkx.py audit --exhibits PATH_PRINTED_BY_REPORT`. If an observed value misses its threshold, the CSV preserves the estimate for diagnosis. Original-paper targets are evaluated only on the original 360-month period. The current release contains a runnable synthetic demonstration; historical replications, latest common month, compute agreement and instructor sign-off are pending.
 
 `train` accepts a single `--year`, several `--years`, a model subset and JSON candidate grids. `replay` uses the saved checkpoint to rebuild predictions and importance. `report` uses the saved annual CSVs to regenerate exhibits without fitting. Example: `python src/run_gkx.py report --cost-bps 0,2,5,10,30` reruns scenario arithmetic without changing the baseline fits. A custom grid, subset, seed, cost scenario or restricted year range writes into a distinct output location. The complete model set produces the manuscript layouts; a subset run emits its model summary and period scores. Real runs reread prepared Parquet snapshots, not WRDS, for annual fitting. RAM depends on the number of stock-months and the number of interaction columns; measure one late model-year before setting Slurm memory or simultaneous array tasks.
 
@@ -228,7 +242,8 @@ flowchart TD
 | `src/gkx/portfolios.py`, `src/gkx/costs.py`, `src/gkx/validation.py` | Shared portfolios, trading-cost scenarios and audit checks |
 | `src/gkx/tables/`, `src/gkx/figures/` | Table statistics and layouts, variable importance, portfolio paths and coverage |
 | `src/gkx/publication/`, `reports/replication.tex`, `chartbook.toml` | Manuscript, executed notebook and published ChartBook catalog |
-| `src/gkx/terminal/`, `scripts/midway.sbatch` | Local experiment browser and Slurm job arrays |
+| `src/gkx/terminal/`, `scripts/midway.sbatch` | Local experiment browser and static Slurm arrays |
+| [scripts/midway_latest/](scripts/midway_latest/README.md) | Live data refresh, tmux controller, recoverable model-year workers and result inspection |
 | `tests/`, `examples/chartbook/` | Project regression checks and original scaffold examples; the template helper test also runs by default |
 
 The institution's licensed raw pulls, per-stock panel and checkpoints are excluded from the published site and repository. The site contains aggregate data and views. Full historical reproduction uses an authorized user's accounts and the replayable pull and training code. Per-run source hashes, last observed public months, fit candidates and timing conventions are recorded locally.

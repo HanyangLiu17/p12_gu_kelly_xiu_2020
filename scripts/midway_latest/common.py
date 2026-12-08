@@ -2,6 +2,7 @@
 
 import datetime as dt
 import hashlib
+import importlib
 import json
 import os
 import pwd
@@ -12,6 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
 from filelock import FileLock
 
 USER = os.environ.get("USER") or pwd.getpwuid(os.getuid()).pw_name
@@ -46,6 +48,7 @@ OPS = (
     "sources.py",
     "controller.py",
     "engine.py",
+    "legacy_staging.py",
     "resume_fit.py",
     "wrds_format.py",
     "nyse_month_ends.csv",
@@ -104,6 +107,7 @@ def set_clock(end):
     if str(RUN / "code/src") not in sys.path:
         sys.path.insert(0, str(RUN / "code/src"))
     from datetime import datetime
+
     import settings
 
     settings.END_DATE = datetime.fromisoformat(str(end)[:10])
@@ -116,13 +120,12 @@ def events(message):
 
 
 def roots():
+    candidates = [BASE, RUN]
     if BASE.is_dir():
-        return [
-            p
-            for p in [BASE, *sorted(x for x in BASE.iterdir() if x.is_dir())]
-            if (p / "_output").is_dir()
-        ]
-    return []
+        candidates.extend(sorted(BASE.iterdir()))
+    return list(
+        dict.fromkeys(p.resolve() for p in candidates if (p / "_output").is_dir())
+    )
 
 
 def initialize():
@@ -253,4 +256,33 @@ def verify_code():
 
 
 if __name__ == "__main__":
+    if not (RUN / "run.json").is_file():
+        if sys.version_info < (3, 11):
+            sys.exit("Use the project's Python 3.12 environment.")
+        for package in (
+            "numpy",
+            "pandas",
+            "pyarrow",
+            "sklearn",
+            "torch",
+            "filelock",
+            "psycopg",
+            "openpyxl",
+            "decouple",
+            "pypdf",
+        ):
+            try:
+                importlib.import_module(package)
+            except ImportError as exc:
+                sys.exit(f"Cannot import {package} in {sys.executable}: {exc}")
     initialize()
+    # Workers use the interpreter from the first initialization, even after a new SSH login.
+    interpreter = RUN / "python.path"
+    if not interpreter.exists():
+        temporary = interpreter.with_name(f"python.path.{os.getpid()}")
+        temporary.write_text(config()["python"] + "\n", encoding="utf-8")
+        temporary.replace(interpreter)
+    sys.path.insert(0, str(RUN / "ops"))
+    from controller import policy
+
+    policy()

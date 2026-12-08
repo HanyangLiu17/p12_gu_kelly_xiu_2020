@@ -9,7 +9,6 @@ colorama
 fabric>=3.2.2
 holidays
 ipython
-openpyxl>=3.1.5
 pandas-datareader>=0.10.0
 pandas-market-calendars>=4.4.1
 paramiko>=3.5.0
@@ -37,6 +36,7 @@ notebook
 
 
 # WRDS data access
+psycopg[binary]>=3.1,<4
 wrds>=3.2.0
 jaydebeapi
 

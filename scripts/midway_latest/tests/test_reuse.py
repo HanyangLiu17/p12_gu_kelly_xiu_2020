@@ -1,14 +1,9 @@
 """A new latest vintage may reuse old fits only up to the first ordered panel difference."""
 
-import os
-import sys
-from pathlib import Path
+import common
+import engine
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-if os.getenv("GKX_REPO"):
-    sys.path.insert(0, str(Path(os.environ["GKX_REPO"]) / "src"))
-import common, engine
 from gkx.pipeline import _model_sources
 
 
@@ -75,6 +70,7 @@ def test_verified_old_prefix_only(tmp_path, monkeypatch):
 
 def test_preparation_resume_without_rebuilding_previous_year(tmp_path, monkeypatch):
     import types
+
     import prepare_resume
 
     monkeypatch.setattr(prepare_resume, "RUN", tmp_path)
