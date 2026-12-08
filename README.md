@@ -449,16 +449,16 @@ RF and GBRT use the original runner. ENet+H, OLS+H and GLM+H use the versioned
 `training_gram_exact_huber_v1` numerical implementation. Neural jobs, original
 source files, model receipts, failed attempts and raw data are retained.
 
-### Proposed OLS iteration-budget retry
+### Approved OLS iteration-budget retry
 
-The OLS+H retry is implemented for review but has **not been launched**.
-Increasing its iteration cap requires the user's confirmation. The proposed
-first-year-only cap is 50,000 rather than 10,000; the existing cached APG code,
+The user approved this numerical retry on 2026-12-08. It is implemented but
+has **not yet been confirmed launched on Midway**. The approved first-year-only
+cap is 50,000 rather than 10,000; the existing cached APG code,
 Huber objective, data, calibration, scaling and `1e-7` convergence tolerance
 remain unchanged. IRLS is not used. A larger cap does not guarantee convergence
 or the paper's empirical conclusions.
 
-After approval, run this once on Midway:
+Run this once on Midway:
 
 ```bash
 "$HOME/.venvs/p12/bin/python" scripts/start_ols_apg_budget.py --panel-job 64604480 --inputs-job 64614830 --max-iterations 50000
