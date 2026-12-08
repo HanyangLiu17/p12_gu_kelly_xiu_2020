@@ -504,7 +504,10 @@ The 24-hour Slurm dry run passed before the controller was created. The
 immediate user snapshot showed ten completed model receipts and only GBRT+H
 job `64756346` active at 08:06:40; a GLM compute allocation was not yet
 confirmed in that snapshot. A created background controller is not evidence
-that model fitting has started. The new
+that model fitting has started. A follow-up user snapshot confirmed the new
+GLM allocation `64790217` running on `midway3-0143` at 00:03:17, alongside
+GBRT+H `64756346` at 08:10:04. The completed-model count remained ten.
+The new
 version retains the original APG steps, Huber loss, spline/scaling conventions,
 ten penalties, 10,000-iteration cap per penalty and `1e-7` full-row certificate.
 Its statistical protocol file remains unchanged. IRLS is not used. The runtime
@@ -532,6 +535,10 @@ attempt and should not be repeated just to check progress:
 The controller session is `p12glm_a9def6b594510017` on `midway3-login4`.
 Its plan is `_output/cpu_recovery/a9def6b5945100177c05a372/plan.json`, and its
 log is `controller_c53aa1d1a66d4a97b8e593bc38029e7c.log` in that directory.
+The first confirmed worker log is
+`stages/cpu_0000/attempt_ae7656ad19a541bda54f4298471c8be1/worker.log` beneath
+the same plan directory. The running allocation confirms compute startup;
+checkpoint receipts and model completion must still be checked separately.
 Use the existing read-only progress command and that log to verify allocation
 and checkpoint progress; the OLS waiting session remains separately recorded.
 
