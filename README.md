@@ -12,11 +12,14 @@ report is under `_data/panel_prepared/12b85f18ad1f0061b1015238/`, from job
 `64604480`. The independent formation audit passed with zero unresolved
 episodes, and all retained realized returns match the parent panel. The actual
 CUDA/checkpoint probe also passed. Shared input preparation completed in job
-`64614830`. The full-grid 1987 pilot has six completed formal model receipts:
-OLS-3+H, PLS, PCR, NN1, NN2 and NN3. NN4 job `64637110` was confirmed running
-in the latest supplied queue snapshot. OLS+H (`64615202`) and ENet+H
-(`64615181`) reached their 12-hour allocation limits. Full-period model
-performance and replication tables remain pending.
+`64614830`. On 2026-12-08 the user verified nine completed formal 1987 model
+receipts: OLS-3+H, PLS, PCR, ENet+H and NN1-NN5. The accelerated ENet+H fit
+completed in 4,469.5 seconds. No current training allocation remains active.
+After the original CPU timeouts, accelerated OLS+H job `64640174` failed after
+10,000 iterations at a full-gradient stationarity of `1.42e-6`, above the
+declared `1e-7` tolerance. Its CPU controller stopped before starting GLM+H,
+RF or GBRT+H. These four first-year fits, all subsequent years, full-period
+replication tables and transaction-cost empirical results remain pending.
 
 Aggregate A coverage CSV tables and PNG/SVG figures were generated successfully
 from the corrected panel. The latest reported completion manifest is
@@ -406,6 +409,21 @@ lane with the already completed shared-input job:
 ```bash
 "$HOME/.venvs/p12/bin/python" scripts/recover_cpu_models.py --panel-job 64604480 --inputs-job 64614830
 ```
+
+That first recovery has now stopped because OLS+H reached its iteration cap
+without convergence; ENet+H succeeded. To continue only the three unattempted
+models under their existing configurations, use:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/recover_cpu_models.py --panel-job 64604480 --inputs-job 64614830 --models GLM+H RF GBRT+H
+```
+
+The private subset run-set preserves each selected model's original experiment
+and correctly remaps its case index. All nine completed forecasts are retained.
+`huber_irls.py` is a separately tested candidate alternative for unpenalized
+Huber optimization. It is **not connected to formal training**. Switching the
+formal OLS optimizer requires an explicit implementation record and review;
+neither the tolerance nor the iteration cap has been relaxed.
 
 This creates a separate detached tmux controller on the current login host.
 It first requires a recorded CPU failure and no active original CPU allocation,

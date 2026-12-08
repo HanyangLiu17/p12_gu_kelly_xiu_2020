@@ -23,6 +23,24 @@ from gkx.forecast_lineage import FAST_MODELS, FAST_SOLVER, implementation_hashes
 from gkx.slurm_submission import read_json, submission_lock, write_new
 
 
+def select_run_set(spec, selected_models, root, original_path):
+    """Select queued work only; keep each chosen model's experiment unchanged."""
+    if selected_models is None:
+        return original_path, spec
+    if not selected_models or len(selected_models) != len(set(selected_models)) or not set(selected_models).issubset(CPU_MODELS):
+        raise ValueError("Select distinct known CPU models.")
+    cases = [case for case in spec["cases"] if case["model"] in selected_models]
+    if {case["model"] for case in cases} != set(selected_models):
+        raise ValueError("Selected model is absent from the original CPU run-set.")
+    subset = {**spec, "cases": cases, "recovery_subset": True,
+              "parent_run_set": str(original_path), "parent_run_set_sha256": file_sha256(original_path)}
+    directory = Path(root)/"_output/cpu_recovery_runsets"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory/f"{signature(subset)}.json"
+    write_immutable(path, subset)
+    return path, subset
+
+
 def launch(args):
     if os.name != "posix" or not args.panel_job or not args.inputs_job or not (args.panel_job+args.inputs_job).isdigit():
         raise ValueError("Run on Midway with the numeric panel and completed shared-input job IDs.")
@@ -49,6 +67,7 @@ def launch(args):
     spec = read_json(run_set)
     if spec["cases"] != [{"year": 1987, "model": model} for model in CPU_MODELS]:
         raise ValueError("Require the complete original first-year CPU model list.")
+    run_set, spec = select_run_set(spec, args.models, ROOT, run_set)
     identity = {"panel_identity": source["panel_identity"], "panel_job_id": args.panel_job,
         "inputs_job_id": args.inputs_job, "protocol_sha256": source["protocol_file_sha256"], "source_plan": str(source_path),
         "source_plan_sha256": file_sha256(source_path), "source_run_set": str(run_set), "source_run_set_sha256": file_sha256(run_set),
@@ -89,10 +108,11 @@ def launch(args):
         receipt = {"created_utc": datetime.now(timezone.utc).isoformat(), "panel_job_id": args.panel_job,
             "plan": str(plan_path), "session": plan["session"], "controller_log": str(log), "hostname": socket.gethostname(),
             "cpu_cases": len(plan["cases"]), "completed_forecasts_reused": True, "neural_jobs_restarted": False,
+            "models": [case["model"] for case in plan["cases"]],
             "resource_concurrency": 2, "ssh_may_disconnect": True}
         write_new(directory/f"launch_{uuid.uuid4().hex}.json", receipt)
         print(json.dumps(receipt, indent=2), flush=True)
-        print("CPU_RECOVERY_STARTED: independent background controller; existing neural jobs continue.", flush=True)
+        print("CPU_RECOVERY_STARTED: independent background controller; completed forecasts are reused.", flush=True)
 
 
 def controller(args):
@@ -154,6 +174,8 @@ def main():
     mode.add_argument("--worker", action="store_true")
     parser.add_argument("--panel-job")
     parser.add_argument("--inputs-job")
+    parser.add_argument("--models", nargs="+", choices=list(CPU_MODELS),
+                        help="Recover only these CPU models; preserves their original data, grid, and solver.")
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--attempt", type=Path)
     parser.add_argument("--case", type=int)
