@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src"))
 from gkx.direct_status import allocation_snapshot, session_snapshot
-from gkx.forecast_lineage import matching_forecasts
+from gkx.numerical_protocols import matching_forecasts
 
 MODELS = ["OLS-3+H", "OLS+H", "PCR", "PLS", "ENet+H", "GLM+H", "RF", "GBRT+H", "NN1", "NN2", "NN3", "NN4", "NN5"]
 
@@ -39,6 +39,8 @@ def render_compact(report):
             status = "selected CPU run completed"
         elif latest.get("end_complete") is False:
             status = "selected CPU run stopped with an error"
+        elif latest.get("waiting_for_cpu_run"):
+            status = "queued; waiting for the earlier CPU run to finish"
         else:
             status = latest["session_liveness_note"]
         print(f"CPU controller: {status}; host={latest.get('session_host_recorded')}; session={latest['session']}")
@@ -115,7 +117,9 @@ def main():
             ending = max(endings, key=lambda item: item["created_utc"]) if endings else None
             recoveries.append({**session_snapshot(value["session"], value.get("hostname")),
                 "created_utc": value["created_utc"], "models": [case["model"] for case in recovery_plan["cases"]],
-                "controller_log": value["controller_log"], "end_complete": ending["complete"] if ending else None})
+                "controller_log": value["controller_log"], "end_complete": ending["complete"] if ending else None,
+                "waiting_for_cpu_run": (recovery_plan.get("upstream_plan")
+                    if not (directory/"upstream_finished.json").exists() else None)})
     for year in plan["years"]:
         for model in MODELS:
             try:

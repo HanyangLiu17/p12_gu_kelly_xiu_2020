@@ -14,11 +14,14 @@ episodes, and all retained realized returns match the parent panel. The actual
 CUDA/checkpoint probe also passed. Shared input preparation completed in job
 `64614830`. On 2026-12-08 the user verified nine completed formal 1987 model
 receipts: OLS-3+H, PLS, PCR, ENet+H and NN1-NN5. The accelerated ENet+H fit
-completed in 4,469.5 seconds. No current training allocation remains active.
+completed in 4,469.5 seconds. A subsequent user snapshot on 2026-12-08
+confirmed GLM+H job `64748702` and RF job `64748701` running on compute nodes;
+GBRT+H is the remaining queued case in that two-worker recovery controller.
 After the original CPU timeouts, accelerated OLS+H job `64640174` failed after
 10,000 iterations at a full-gradient stationarity of `1.42e-6`, above the
 declared `1e-7` tolerance. Its CPU controller stopped before starting GLM+H,
-RF or GBRT+H. These four first-year fits, all subsequent years, full-period
+RF or GBRT+H. The selected three-model recovery now continues independently
+of OLS+H. These four first-year fits, all subsequent years, full-period
 replication tables and transaction-cost empirical results remain pending.
 
 Aggregate A coverage CSV tables and PNG/SVG figures were generated successfully
@@ -93,6 +96,11 @@ and are never treated as completed data. No raw file is automatically deleted
 or overwritten. The first transfer check is not the completed A panel.
 
 ### Implementation checkpoints
+
+Run `python -m doit` for the credential-free project checks. A separate,
+scaffold-era live FRED test in `src/test_pull_fred.py` still assumes a 1913
+start date, which conflicts with this project's configured sample; an
+unrestricted `pytest` invocation therefore has a known unrelated failure.
 
 The credential-free checks cover the zero-benchmark forecast R-squared, monthly
 loss-based Newey-West DM statistic, signed bottom-up portfolio weights, Huber
@@ -441,6 +449,36 @@ RF and GBRT use the original runner. ENet+H, OLS+H and GLM+H use the versioned
 `training_gram_exact_huber_v1` numerical implementation. Neural jobs, original
 source files, model receipts, failed attempts and raw data are retained.
 
+### Proposed OLS iteration-budget retry
+
+The OLS+H retry is implemented for review but has **not been launched**.
+Increasing its iteration cap requires the user's confirmation. The proposed
+first-year-only cap is 50,000 rather than 10,000; the existing cached APG code,
+Huber objective, data, calibration, scaling and `1e-7` convergence tolerance
+remain unchanged. IRLS is not used. A larger cap does not guarantee convergence
+or the paper's empirical conclusions.
+
+After approval, run this once on Midway:
+
+```bash
+"$HOME/.venvs/p12/bin/python" scripts/start_ols_apg_budget.py --panel-job 64604480 --inputs-job 64614830 --max-iterations 50000
+```
+
+The detached controller waits for the currently selected GLM/RF/GBRT CPU
+controller to finish before allocating one OLS case, with the same
+8 CPUs/64 GB/12-hour limit. It retains all nine existing forecasts and the
+original configuration file. The iteration-only amendment is recorded in a
+separate immutable protocol and policy under `_output/numerical_policies/`.
+Its provenance explicitly records that this numerical amendment follows a
+pilot convergence failure; it was not selected using validation or test
+performance. The progress reader and evaluator accept it only for 1987 OLS+H,
+with the unchanged full-row convergence certificate, and record the actual
+protocol hash. Competing completed OLS fits require review.
+
+This retry starts the optimizer again; it does not resume coefficients from
+iteration 10,000. Failed logs and previous results remain intact. A completed
+first-year retry still does not satisfy the full-period table requirements.
+
 For Huber loss, `H(r) = r^2 - max(abs(r)-delta, 0)^2`. Training-only Gram moments
 evaluate the quadratic term; conservative Cauchy-Schwarz bounds identify all
 rows that might require the Huber tail correction. This is exact screening of
@@ -476,8 +514,9 @@ Tmux sessions are local to a login host: a session launched on login1 need not
 be visible after SSH assigns login6. Missing local visibility is reported as
 unknown controller liveness, rather than a stopped remote session. See the
 [tmux client/server overview](https://github.com/tmux/tmux/wiki/Getting-Started).
-The latest supplied queue query confirmed NN4 (`64637110`) running on
-`midway3-0283`, independently of the new login host's tmux socket.
+An earlier queue query confirmed NN4 (`64637110`) running on `midway3-0283`,
+independently of the new login host's tmux socket. That job and all five neural
+fits subsequently completed; the current status is recorded at the top.
 
 For one read-only progress snapshot, pass the shared-input job ID printed by
 the submission helper:

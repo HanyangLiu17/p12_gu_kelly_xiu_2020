@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from gkx.artifacts import file_sha256
 from gkx.evaluation import MODEL_ORDER, table3_from_monthly_losses
 from gkx.fixed_portfolios import FixedPortfolioWeights, PORTFOLIOS
-from gkx.forecast_lineage import matching_forecasts, verify_forecast
+from gkx.numerical_protocols import matching_forecasts, validate_budget_policy, verify_forecast
 from gkx.streaming_evaluation import StreamingEvaluation
 from gkx.training_inputs import PanelSnapshot
 
@@ -90,7 +90,8 @@ def main():
                 raise ValueError("Formation capitalization differs between model outputs.")
             predictions[:, j] = values.y_pred.to_numpy(dtype=float)
             lineage.append({"year": year, "model": model, "completion_report": str(path),
-                            "report_sha256": file_sha256(path)})
+                            "report_sha256": file_sha256(path),
+                            "actual_protocol_sha256": report["identity"]["protocol_sha256"]})
         for month, positions in year_frame.groupby("target_month", sort=True).indices.items():
             engine.add_month(year_frame.iloc[positions], predictions[positions])
         print(f"Aggregated common forecasts and 30 portfolios: {year}", flush=True)
@@ -119,9 +120,17 @@ def main():
         losses = tables["monthly_stock_loss"].set_index("target_month")
         for lag in protocol["dm_lag_sensitivity"]:
             save_csv(directory/f"table3_lag{lag}_{label}.csv", table3_from_monthly_losses(losses, lag))
+    numerical_policies = []
+    used_protocols = {value["actual_protocol_sha256"] for value in lineage}
+    for path in (ROOT/"_output/numerical_policies").glob("*/policy.json"):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if raw.get("derived_protocol_sha256") in used_protocols:
+            policy, _ = validate_budget_policy(path, ROOT, protocol_sha)
+            numerical_policies.append({"policy_file": str(path), "policy_sha256": file_sha256(path),
+                                       "derived_protocol_sha256": policy["derived_protocol_sha256"]})
     report = {"complete": True, "source_origin": "original_wrds_rebuild", "panel_report": str(args.panel_report),
               "panel_identity": panel.cache.key, "protocol_sha256": protocol_sha, "annual_runs": lineage,
-              "model_count": 13, "portfolio_count": 30, "original_months": 360,
+              "model_count": 13, "portfolio_count": 30, "original_months": 360, "numerical_budget_policies": numerical_policies,
               "r2_display_units": "percent; underlying r2 also saved", "directory": str(directory),
               "outputs_sha256": {path.name: file_sha256(path) for path in directory.glob("*.csv")}}
     with (directory/"complete.json").open("x", encoding="utf-8") as stream:
