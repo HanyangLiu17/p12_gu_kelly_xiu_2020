@@ -7,7 +7,7 @@ import matplotlib
 import numpy as np
 import pandas as pd
 
-from gkx_panel import MACRO_PREDICTORS
+from gkx_panel import CHARACTERISTICS, MACRO_PREDICTORS
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
@@ -115,11 +115,17 @@ def _check(name, observed, target, tolerance, *, floor=False):
 
 def validation(coverage, stage_counts, tables, *, historical, original):
     """Evaluate raw coverage and published reference checks with explicit denominators."""
+    observed_names = set(coverage.characteristic.dropna().unique())
+    exact_universe = len(observed_names & set(CHARACTERISTICS))
     checks = [
-        _check("Number of characteristics", coverage.characteristic.nunique(), 94, 0),
+        _check("Number of characteristics", exact_universe, 94, 0),
         _check(
             "Characteristics with some raw data",
-            coverage.groupby("characteristic")["observed"].sum().gt(0).sum(),
+            coverage.loc[coverage.characteristic.isin(CHARACTERISTICS)]
+            .groupby("characteristic")["observed"]
+            .sum()
+            .gt(0)
+            .sum(),
             94,
             0,
         ),
@@ -156,8 +162,6 @@ def validation(coverage, stage_counts, tables, *, historical, original):
             for entry in rows.itertuples(index=False):
                 key = (entry.row, entry.model)
                 metric = entry.metric
-                if table == "table_05" and metric == "r2_oos_pct":
-                    metric = "prior_mean_r2_pct"
                 if table != "table_04":
                     key += (metric,)
                 checks.append(
@@ -201,7 +205,7 @@ def coverage_exhibits(coverage, outdir, label):
     ax.set(
         xlabel="Formation year",
         ylabel="Observed characteristic cells (%)",
-        ylim=(0, 103),
+        ylim=(-3, 104),
         title=f"Pre-imputation coverage | {label}",
     )
     ax.legend(ncols=3)
@@ -241,10 +245,21 @@ def write_macro_importance_chart(csv_path, image_path):
                 label=MACRO_MODEL_LABELS.get(name, name),
             )
         ax.set_xticks(positions, [name.removeprefix("macro_") for name in shares.index])
-        ax.set_ylabel("Importance share")
+        ax.set_ylabel("Importance share (%)")
+        ax.set_title("Table 4. Macro predictor importance shares", loc="left")
         ax.set_axisbelow(True)
         ax.grid(axis="y", alpha=0.3)
-        ax.axhline(0, color="#424242", linewidth=0.7)
+        ax.axhline(0, color="#424242", linewidth=0.8)
+        values = shares[models].to_numpy(dtype=float)
+        finite = values[np.isfinite(values)]
+        if finite.size:
+            lo = min(0.0, float(finite.min()) / 100.0)
+            hi = max(0.05, float(finite.max()) / 100.0)
+            pad = max(0.02, 0.08 * (hi - lo))
+            ax.set_ylim(lo - (pad if lo < 0 else 0.0), hi + pad)
+        ax.yaxis.set_major_formatter(
+            matplotlib.ticker.PercentFormatter(xmax=1.0, decimals=0)
+        )
         ax.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False, fontsize=8)
     else:
         ax.set_axis_off()
@@ -291,7 +306,10 @@ def importance_exhibits(observations, outdir, label):
         top = chars[name].dropna().nlargest(20).sort_values()
         ax.barh(top.index, top, color="#17658a")
         ax.tick_params(axis="y", labelsize=6)
-        ax.set(title=name, xlabel="Importance share (%)")
+        ax.set(
+            title=MACRO_MODEL_LABELS.get(name, name),
+            xlabel="Importance share (%)",
+        )
     for ax in list(axes.flat)[nmodels:]:
         ax.set_visible(False)
     fig.suptitle(f"Figure 4. Characteristic importance by model | {label}")
@@ -305,13 +323,20 @@ def importance_exhibits(observations, outdir, label):
     order = ranks.sum(axis=1).sort_values(kind="stable").index
     ranks = ranks.reindex(order)
     ranks.to_csv(outdir / "figure_05_data.csv")
-    fig, ax = plt.subplots(figsize=(8, max(4, len(ranks) * 0.17)), layout="constrained")
-    colors = ax.imshow(ranks, cmap="Blues_r", aspect="auto")
-    ax.set_xticks(range(len(ranks.columns)), ranks.columns, rotation=45)
+    fig, ax = plt.subplots(figsize=(8.2, max(4.5, len(ranks) * 0.175)), layout="constrained")
+    colors = ax.imshow(
+        ranks, cmap="Blues_r", aspect="auto", vmin=1.0, vmax=float(max(len(ranks), 1))
+    )
+    ax.set_xticks(
+        range(len(ranks.columns)),
+        [MACRO_MODEL_LABELS.get(c, c) for c in ranks.columns],
+        rotation=45,
+        ha="right",
+    )
     ax.set_yticks(range(len(ranks)), ranks.index, fontsize=6)
     ax.set_title(f"Figure 5. Characteristic importance rank | {label}")
     fig.colorbar(colors, ax=ax, label="Average annual rank (1 = highest)")
-    fig.savefig(outdir / "figure_05.png", dpi=160)
+    fig.savefig(outdir / "figure_05.png", dpi=165)
     plt.close(fig)
 
 
@@ -327,6 +352,25 @@ def verify_replication(path, *, update=False):
         raise ValueError(
             f"Expected {expected_rows} distinct checks for the {period} historical sample"
         )
+    expected_keys = {
+        "Number of characteristics",
+        "Characteristics with some raw data",
+        "Return calendar gaps",
+        *(f"{name} return correlation" for name in BENCHMARKS),
+    }
+    if not update:
+        expected_keys.update(
+            f"Table 1 / {universe} / {model}"
+            for universe in TABLE_1
+            for model in MODELS
+        )
+        expected_keys.update(
+            f"{entry.exhibit} / {entry.row} / {entry.model} / {entry.metric}"
+            for entry in references.itertuples(index=False)
+        )
+        expected_keys.add("Figure 5 / top-20 overlap")
+    if set(checks.check) != expected_keys:
+        raise ValueError("Validation file check names do not match expected schema")
     exhibit = checks.check.str.split(" / ", n=1).str[0]
     status = (
         checks.groupby([exhibit.rename("check"), "status"])

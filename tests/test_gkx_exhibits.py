@@ -57,9 +57,10 @@ def test_drawdown_and_spread_turnover():
     returns = pd.Series({1: 0.10, 2: -0.05})
     expected = 0.5 * (abs(1 - 1.10 / 1.15) + 0.95 / 1.15 + 1)
     assert portfolio_turnover(current, old, returns) == pytest.approx(expected)
-    assert maximum_drawdown([0.3, -0.2, -0.25, 0.5]) == pytest.approx(
-        -np.log(0.8 * 0.75)
+    assert portfolio_turnover(current, old, returns, one_way=False) == pytest.approx(
+        2 * expected
     )
+    assert maximum_drawdown([0.3, -0.2, -0.25, 0.5]) == pytest.approx(1 - 0.8 * 0.75)
     assert np.isnan(portfolio_turnover(current, old, returns.iloc[:1]))
     prior_with_gap = pd.Series({1: 0.97, 4: 0.03, 2: -1.0})
     assert portfolio_turnover(
@@ -69,7 +70,7 @@ def test_drawdown_and_spread_turnover():
     assert np.isnan(
         portfolio_turnover(current, missing_short, returns, min_leg_support=0.95)
     )
-    assert np.isnan(maximum_drawdown([-1.0]))
+    assert maximum_drawdown([-1.0]) == pytest.approx(1.0)
 
 
 def test_covered_portfolio_pairs_forecasts_with_outcomes_by_signed_leg():

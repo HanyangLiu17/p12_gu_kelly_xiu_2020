@@ -4,10 +4,13 @@ import argparse
 import errno
 import hashlib
 import json
+import os
 import shutil
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
 import pandas as pd
 from pyarrow import default_memory_pool
 from pyarrow.parquet import ParquetFile
@@ -44,8 +47,10 @@ def _run(prepared, output, profile):
         "panel_revision": manifest.get("panel_sha256", stat.st_mtime_ns),
         "model_sha256": _sha256(Path(__file__).with_name("gkx_models.py")),
         "cuda_splines_sha256": _sha256(Path(__file__).with_name("gkx_cuda_splines.py")),
+        "training_sha256": _sha256(Path(__file__)),
         "uv_lock_sha256": _sha256(Path(__file__).parents[1] / "uv.lock"),
-        "checkpoint_version": 1,
+        "nn_macro_scale": os.environ.get("GKX_NN_MACRO_SCALE") == "1",
+        "checkpoint_version": 2,
         "profile": profile,
     }
     run_id = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
@@ -73,7 +78,7 @@ def _publish_checkpoint(staged, path):
             raise
 
 
-def _save_checkpoint(run_dir, result, device, jobs):
+def _save_checkpoint(run_dir, result, device, jobs, elapsed_seconds=None):
     selection = result.selection.iloc[0].to_dict()
     year, model = selection["year"], selection["model"]
     path = _checkpoint(run_dir, year, model)
@@ -87,23 +92,41 @@ def _save_checkpoint(run_dir, result, device, jobs):
         )
         result.importance.to_parquet(staged / "importance.parquet", index=False)
         selection |= {"device": device, "jobs": jobs}
+        if elapsed_seconds is not None:
+            selection["elapsed_seconds"] = round(float(elapsed_seconds), 3)
         (staged / "selection.json").write_text(
             json.dumps(selection, indent=2, allow_nan=False) + "\n"
         )
         _publish_checkpoint(staged, path)
-    print(f"Saved {year} {model}", flush=True)
+    timing = f" ({elapsed_seconds:.1f}s)" if elapsed_seconds is not None else ""
+    print(f"Saved {year} {model}{timing}", flush=True)
 
 
 def train_checkpoints(
-    prepared, output, profile, *, first_year=None, last_year=None, models, device, jobs
+    prepared,
+    output,
+    profile,
+    *,
+    first_year=None,
+    last_year=None,
+    years_list=None,
+    models,
+    device,
+    jobs,
 ):
     """Save each model-year forecast atomically, resuming completed results."""
     manifest, run_dir, _ = _run(prepared, output, profile)
     years = _expected_years(manifest)
-    first_year = years[0] if first_year is None else first_year
-    last_year = years[-1] if last_year is None else last_year
-    if first_year not in years or last_year not in years or first_year > last_year:
-        raise ValueError(f"Choose forecast years between {years[0]} and {years[-1]}")
+    if years_list is not None:
+        selected_years = sorted(set(years_list))
+        if not selected_years or any(y not in years for y in selected_years):
+            raise ValueError(f"Choose forecast years between {years[0]} and {years[-1]}")
+    else:
+        first_year = years[0] if first_year is None else first_year
+        last_year = years[-1] if last_year is None else last_year
+        if first_year not in years or last_year not in years or first_year > last_year:
+            raise ValueError(f"Choose forecast years between {years[0]} and {years[-1]}")
+        selected_years = list(range(first_year, last_year + 1))
     if len(set(models)) != len(models) or jobs < 1:
         raise ValueError("Choose distinct models and a positive job count")
     remaining = {
@@ -112,7 +135,7 @@ def train_checkpoints(
             for model in models
             if not _is_complete(_checkpoint(run_dir, year, model))
         )
-        for year in range(first_year, last_year + 1)
+        for year in selected_years
     }
     remaining = {year: names for year, names in remaining.items() if names}
     if not remaining:
@@ -135,14 +158,19 @@ def train_checkpoints(
     if not panel.target_date.is_monotonic_increasing:
         panel.sort_values(["target_date", "permno"], ignore_index=True, inplace=True)
 
+    last_tick = [time.monotonic()]
+
     def save(result):
+        now = time.monotonic()
+        elapsed = now - last_tick[0]
+        last_tick[0] = now
         selection = result.selection.iloc[0]
         model_device = (
             device
             if selection.model.startswith("NN")
             else selection.parameters.get("device", "cpu")
         )
-        _save_checkpoint(run_dir, result, model_device, jobs)
+        _save_checkpoint(run_dir, result, model_device, jobs, elapsed_seconds=elapsed)
         if device == "cuda" and model_device == "cuda":
             import torch
 
@@ -152,6 +180,7 @@ def train_checkpoints(
 
     for year, names in remaining.items():
         print(f"Training {year} ({', '.join(names)})", flush=True)
+        last_tick[0] = time.monotonic()
         # The study-wide first year fixes the rolling validation window's width.
         yearly_panel = panel.iloc[
             : panel.target_date.searchsorted(pd.Timestamp(year + 1, 1, 1))
@@ -246,11 +275,14 @@ def _period_coverage(monthly_coverage, first, last):
 
 
 def _forecast_coverage(forecasts, counts, months):
-    """Confirm complete predictions against independent panel counts."""
-    coverage = forecasts.groupby(["target_date", "model"], observed=True).agg(
+    """Confirm complete finite predictions against independent panel counts."""
+    finite_pred = np.isfinite(forecasts["prediction"].to_numpy(dtype=float, na_value=np.nan))
+    finite_ret = np.isfinite(forecasts["excess_return"].to_numpy(dtype=float, na_value=np.nan))
+    checked = forecasts.assign(_finite_pred=finite_pred, _finite_ret=finite_ret)
+    coverage = checked.groupby(["target_date", "model"], observed=True).agg(
         forecast_rows=("prediction", "size"),
-        finite_forecasts=("prediction", "count"),
-        realized_returns=("excess_return", "count"),
+        finite_forecasts=("_finite_pred", "sum"),
+        realized_returns=("_finite_ret", "sum"),
     )
     index = pd.MultiIndex.from_product(
         [months.to_timestamp("M"), MODEL_NAMES], names=["target_date", "model"]
@@ -383,6 +415,12 @@ def main():
     train = commands.add_parser("train")
     train.add_argument("--first-year", type=int)
     train.add_argument("--last-year", type=int)
+    train.add_argument(
+        "--years",
+        nargs="+",
+        type=int,
+        help="explicit list of forecast years for multi-server sharding",
+    )
     train.add_argument("--models", nargs="+", choices=MODEL_NAMES, default=MODEL_NAMES)
     train.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     train.add_argument("--jobs", type=int, default=1)
@@ -399,6 +437,7 @@ def main():
             args.profile,
             first_year=args.first_year,
             last_year=args.last_year,
+            years_list=args.years,
             models=args.models,
             device=args.device,
             jobs=args.jobs,

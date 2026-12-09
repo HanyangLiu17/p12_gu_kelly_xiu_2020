@@ -112,7 +112,7 @@ def _check_prepared(panel, counts):
     return evidence
 
 
-def _write_ranked(panel, path, prefix):
+def _write_ranked(panel, path, prefix, *, binary_mode="zero_one"):
     """Rank one return year in memory at a time and group the output by year."""
     coverages = []
     schema = None
@@ -130,7 +130,7 @@ def _write_ranked(panel, path, prefix):
         for year, frame in panel.groupby(panel.target_date.dt.year, sort=True):
             logger.info("Ranking stock-months for %d", year)
             coverages.append(_monthly_coverage(frame))
-            ranked = panel_features(frame)
+            ranked = panel_features(frame, binary_mode=binary_mode)
             # Source numerics and raw sorts determine rank order and portfolio weights.
             # Keep their precision. The normalized characteristics are already float32.
             columns = [
@@ -173,7 +173,9 @@ def _write_ranked(panel, path, prefix):
     return pd.concat(coverages, ignore_index=True)
 
 
-def _prefix_months(prefix, source_manifest, public_manifest, start, end, code):
+def _prefix_months(
+    prefix, source_manifest, source_manifest_sha256, public_manifest, start, end, code
+):
     """Confirm that the exported extension and prepared baseline share sources."""
     baseline = json.loads((prefix / "manifest.json").read_text())
     expectation = baseline["committed_end_return"]
@@ -194,15 +196,34 @@ def _prefix_months(prefix, source_manifest, public_manifest, start, end, code):
         raise ValueError(
             "The prepared prefix has changed since its manifest was written"
         )
-    expected_source = baseline["snapshot_manifest_sha256"]
-    if not expected_source or expected_source != source_manifest.get(
-        "base_export_manifest_sha256"
+    for aux_name, key in (
+        ("coverage.parquet", "coverage_sha256"),
+        ("filter_counts.parquet", "filter_counts_sha256"),
     ):
+        expected_aux = baseline.get(key)
+        if expected_aux and _sha256(prefix / aux_name) != expected_aux:
+            raise ValueError(
+                f"The prepared prefix {aux_name} has changed since its manifest was written"
+            )
+    expected_source = baseline["snapshot_manifest_sha256"]
+    if not expected_source or expected_source not in {
+        source_manifest.get("base_export_manifest_sha256"),
+        source_manifest_sha256,
+    }:
         raise ValueError("Updated snapshot was not built from the original export")
     return str(pd.Period(expectation, "M") + 1), baseline
 
 
-def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jobs=1):
+def prepare_study(
+    output,
+    *,
+    snapshot,
+    public,
+    end=None,
+    prefix=None,
+    feature_jobs=1,
+    binary_mode="zero_one",
+):
     """Write a reusable ranked panel, raw coverage, counts, and provenance."""
     output, snapshot, public = Path(output), Path(snapshot), Path(public)
     prefix = Path(prefix) if prefix is not None else None
@@ -221,6 +242,9 @@ def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jo
     source_manifest = (
         json.loads(export_manifest.read_text()) if export_manifest.is_file() else {}
     )
+    source_manifest_sha256 = (
+        _sha256(export_manifest) if export_manifest.is_file() else None
+    )
     code = {
         name: _sha256(Path(__file__).with_name(name))
         for name in (
@@ -228,14 +252,24 @@ def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jo
             "gkx_panel.py",
             "gkx_market_features.py",
             "gkx_accounting_features.py",
+            "gkx_inputs.py",
+            "gkx_study.py",
         )
     }
     first = start
     prior = None
     if prefix is not None:
         first, prior = _prefix_months(
-            prefix, source_manifest, public_manifest, start, end, code
+            prefix,
+            source_manifest,
+            source_manifest_sha256,
+            public_manifest,
+            start,
+            end,
+            code,
         )
+        if prior.get("binary_mode", "zero_one") != binary_mode:
+            raise ValueError("Prepared prefix and update must share binary_mode")
     monthly = pd.read_parquet(public / "monthly.parquet")
     public_end = public_coverage(monthly, start, f"{FIRST_TEST}-01")
     if public_end.to_period("M") < pd.Period(end, "M"):
@@ -287,7 +321,12 @@ def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jo
     ) as temp:
         staged = Path(temp) / "prepared"
         staged.mkdir()
-        coverage = _write_ranked(panel, staged / "panel.parquet", prefix)
+        coverage = _write_ranked(
+            panel, staged / "panel.parquet", prefix, binary_mode=binary_mode
+        )
+        coverage.to_parquet(staged / "coverage.parquet", index=False)
+        counts.to_parquet(staged / "filter_counts.parquet", index=False)
+        monthly.to_parquet(staged / "monthly.parquet", index=False)
         manifest = {
             "sample": "Historical sample",
             "first_training_return": start,
@@ -295,6 +334,7 @@ def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jo
             "first_test": FIRST_TEST,
             "first_validation": FIRST_VALIDATION,
             "original_end": ORIGINAL_END,
+            "binary_mode": binary_mode,
             "public_sources": public_manifest,
             "local_inputs": receipts,
             "snapshot_manifest": source_manifest,
@@ -303,6 +343,8 @@ def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jo
             ),
             "preparation_code": code,
             "panel_sha256": _sha256(staged / "panel.parquet"),
+            "coverage_sha256": _sha256(staged / "coverage.parquet"),
+            "filter_counts_sha256": _sha256(staged / "filter_counts.parquet"),
             "quarterly_duplicate_resolution": dedup,
             "timing_checks": {"first_return_checked": first, **timing},
         }
@@ -313,9 +355,6 @@ def prepare_study(output, *, snapshot, public, end=None, prefix=None, feature_jo
                 "committed_end_return": prior["committed_end_return"],
                 "timing_checks": prior["timing_checks"],
             }
-        coverage.to_parquet(staged / "coverage.parquet", index=False)
-        counts.to_parquet(staged / "filter_counts.parquet", index=False)
-        monthly.to_parquet(staged / "monthly.parquet", index=False)
         (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         staged.rename(output)
     return manifest
@@ -329,6 +368,9 @@ def main():
     parser.add_argument("--end")
     parser.add_argument("--prefix", type=Path)
     parser.add_argument("--feature-jobs", type=int, default=1)
+    parser.add_argument(
+        "--binary-mode", choices=("rank_zero", "zero_one"), default="zero_one"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     prepare_study(
@@ -338,6 +380,7 @@ def main():
         end=args.end,
         prefix=args.prefix,
         feature_jobs=args.feature_jobs,
+        binary_mode=args.binary_mode,
     )
 
 

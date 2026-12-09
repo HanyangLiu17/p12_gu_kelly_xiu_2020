@@ -52,7 +52,7 @@ PREDICTION_COLUMNS = [
 ]
 IMPORTANCE_COLUMNS = ["year", "model", "kind", "variable", "importance"]
 HUBER_MODELS = {"OLS", "OLS-3", "ENet", "GLM", "GBRT"}
-MACRO_SCALED_MODELS = frozenset(("OLS", "PLS", "PCR", "ENet"))
+MACRO_SCALED_MODELS = frozenset(("OLS", "PLS", "PCR", "ENet", "GLM"))
 NN_WIDTHS = (32, 16, 8, 4, 2)
 CHUNK_ROWS = 16_384
 MAX_DENSE_SPLINE_BYTES = 512 * 1024**2
@@ -259,28 +259,111 @@ def _crossproducts(x, y, weights=None):
     )
 
 
-def _linear_fit(x, y, delta, steps):
-    """Fit Huber regression by iteratively reweighted least squares."""
+def _weighted_means(x, y, weights=None):
+    """Compute weighted training means in float64 using bounded chunk memory."""
+    n, p = x.shape
+    sum_x = np.zeros(p, dtype=np.float64)
+    sum_y = 0.0
+    total = float(n if weights is None else np.sum(weights, dtype=np.float64))
+    for start in range(0, n, CHUNK_ROWS):
+        index = slice(start, start + CHUNK_ROWS)
+        block = x[index].astype(np.float64)
+        target = y[index].astype(np.float64)
+        if weights is None:
+            sum_x += block.sum(axis=0)
+            sum_y += target.sum()
+        else:
+            weight = weights[index].astype(np.float64)
+            sum_x += (weight[:, None] * block).sum(axis=0)
+            sum_y += float(weight @ target)
+    return sum_x / total, sum_y / total
+
+
+def _blocked_wls(x, y, weights=None, cond=1e-10, device="cpu"):
+    """Solve centered weighted least squares via streaming QR without squaring cond(X)."""
+    n, p = x.shape
+    mean_x, mean_y = _weighted_means(x, y, weights)
+    use_cuda = device == "cuda" and p > 16
+    if use_cuda:
+        import torch
+
+        r_cuda = None
+        for start in range(0, n, CHUNK_ROWS):
+            index = slice(start, start + CHUNK_ROWS)
+            block = x[index].astype(np.float64) - mean_x
+            target = y[index].astype(np.float64) - mean_y
+            if weights is not None:
+                root_w = np.sqrt(weights[index].astype(np.float64))
+                block *= root_w[:, None]
+                target *= root_w
+            augmented = torch.from_numpy(np.column_stack((block, target))).to("cuda")
+            stacked = augmented if r_cuda is None else torch.vstack((r_cuda, augmented))
+            r_cuda = torch.linalg.qr(stacked, mode="r").R
+        r_factor = None if r_cuda is None else r_cuda.cpu().numpy()
+    else:
+        r_factor = None
+        for start in range(0, n, CHUNK_ROWS):
+            index = slice(start, start + CHUNK_ROWS)
+            block = x[index].astype(np.float64) - mean_x
+            target = y[index].astype(np.float64) - mean_y
+            if weights is not None:
+                root_w = np.sqrt(weights[index].astype(np.float64))
+                block *= root_w[:, None]
+                target *= root_w
+            augmented = np.column_stack((block, target))
+            stacked = augmented if r_factor is None else np.vstack((r_factor, augmented))
+            r_factor = np.linalg.qr(stacked, mode="r")
+    if r_factor is None:
+        raise ValueError("Weighted least squares requires at least one row")
+    k = min(r_factor.shape[0], p)
+    lhs = r_factor[:k, :p]
+    rhs = r_factor[:k, p]
+    beta, _, rank, singular = lstsq(lhs, rhs, cond=cond, lapack_driver="gelsd")
+    condition = (
+        float(singular[0] / singular[rank - 1])
+        if rank > 0 and singular[rank - 1] > 0
+        else float("inf")
+    )
+    return _Linear(beta, float(mean_y - mean_x @ beta)), int(rank), condition
+
+
+def _linear_fit(x, y, delta, steps, device="cpu"):
+    """Fit Huber regression by IRLS using streaming QR to avoid Gram squaring."""
     weights = None
-    fitted = np.full(len(y), y.mean())
-    for _ in range(steps):
-        covariance, correlation, mean_x, mean_y = _crossproducts(x, y, weights)
-        beta = lstsq(covariance, correlation, cond=1e-11, lapack_driver="gelsy")[0]
-        fit = _Linear(beta, mean_y - mean_x @ beta)
+    fitted = np.full(len(y), float(np.mean(y, dtype=np.float64)), dtype=np.float64)
+    converged = False
+    iterations = 0
+    rank = 0
+    condition = float("nan")
+    for step in range(1, steps + 1):
+        iterations = step
+        fit, rank, condition = _blocked_wls(x, y, weights, device=device)
         previous = fitted
-        fitted = fit.predict(x)
-        if np.sqrt(np.mean(np.square(previous - fitted))) <= 1e-7:
+        fitted = fit.predict(x).astype(np.float64)
+        rms_change = float(np.sqrt(np.mean(np.square(previous - fitted))))
+        if rms_change <= 1e-7:
+            converged = True
             break
-        residual = np.maximum(np.abs(y - fitted), np.finfo(float).tiny)
+        residual = np.maximum(np.abs(y.astype(np.float64) - fitted), np.finfo(float).tiny)
         weights = np.minimum(1.0, delta / residual)
-    return fit
+    return fit, {
+        "iterations": iterations,
+        "converged": converged,
+        "effective_rank": rank,
+        "condition_number": condition if np.isfinite(condition) else None,
+    }
 
 
 def _component_fits(x, y, model, counts):
     """Yield nested PCR or SIMPLS regressions fitted from one training covariance."""
     covariance, correlation, mean_x, mean_y = _crossproducts(x, y)
+    count_set = set(counts)
     max_count = max(counts)
     beta = np.zeros_like(correlation)
+    if 0 in count_set:
+        yield 0, _Linear(beta.copy(), float(mean_y))
+    if max_count == 0:
+        return
     if model == "PCR":
         values, vectors = eigh(covariance)
         threshold = max(values[-1], 0) * 1e-11
@@ -289,7 +372,7 @@ def _component_fits(x, y, model, counts):
         ):
             if value > threshold:
                 beta += (vector @ correlation) / value * vector
-            if components in counts:
+            if components in count_set:
                 yield components, _Linear(beta.copy(), mean_y - mean_x @ beta)
             if components == max_count:
                 break
@@ -312,7 +395,7 @@ def _component_fits(x, y, model, counts):
                 loading /= length
                 orthogonal.append(loading)
                 direction -= float(direction @ loading) * loading
-        if components in counts:
+        if components in count_set:
             yield components, _Linear(beta.copy(), mean_y - mean_x @ beta)
 
 
@@ -540,37 +623,114 @@ def _standardized_design(
     return design, mean, scale
 
 
-def _proximal_fit(x, y, delta, penalty, steps, *, group_width):
-    """Minimize the Huber objective with elastic-net or group shrinkage."""
+def _kkt_residual(beta, grad, intercept_grad, penalty, group_width):
+    """Compute the maximum KKT stationarity violation for intercept and slopes."""
+    intercept_err = abs(float(intercept_grad))
+    if group_width:
+        g_beta = beta.reshape(-1, group_width).astype(np.float64)
+        g_grad = grad.reshape(-1, group_width).astype(np.float64)
+        norms = np.linalg.norm(g_beta, axis=1)
+        active = norms > 1e-12
+        err = np.zeros(len(norms), dtype=np.float64)
+        if active.any():
+            err[active] = np.linalg.norm(
+                g_grad[active] + penalty * g_beta[active] / norms[active, None], axis=1
+            )
+        if (~active).any():
+            err[~active] = np.maximum(
+                0.0, np.linalg.norm(g_grad[~active], axis=1) - penalty
+            )
+        slope_err = float(err.max()) if len(err) else 0.0
+    else:
+        b = beta.astype(np.float64)
+        g = grad.astype(np.float64)
+        l1 = 0.5 * penalty
+        l2 = 0.5 * penalty
+        active = np.abs(b) > 1e-12
+        err = np.zeros_like(b)
+        if active.any():
+            err[active] = np.abs(g[active] + l2 * b[active] + l1 * np.sign(b[active]))
+        if (~active).any():
+            err[~active] = np.maximum(0.0, np.abs(g[~active]) - l1)
+        slope_err = float(err.max()) if len(err) else 0.0
+    return max(intercept_err, slope_err)
+
+
+def _estimate_lipschitz(x, n):
+    """Estimate leading curvature of (1/n) X^T X via power iteration."""
     p = x.shape[1]
-    # Estimate the curvature from this standardized training design, including
-    # the unrestricted intercept. Backtracking verifies the bound each step.
     rng = np.random.default_rng(174)
     vector = rng.normal(size=p).astype(np.float32)
-    for _ in range(12):
-        vector = x.T @ (x @ vector) / len(y)
-        norm = np.linalg.norm(vector)
+    norm = 1.0
+    for _ in range(20):
+        vector = x.T @ (x @ vector) / n
+        norm = float(np.linalg.norm(vector))
         if norm <= np.finfo(np.float32).tiny:
             break
         vector /= norm
-    step = 0.5 / max(float(norm), 1.0)
-    solution = np.zeros(p, dtype=np.float32)
+    return max(norm, 1.0)
+
+
+def _proximal_fit(
+    x,
+    y,
+    delta,
+    penalty,
+    steps,
+    *,
+    group_width,
+    lipschitz=None,
+    init_beta=None,
+    init_intercept=None,
+    kkt_tol=1e-5,
+):
+    """Minimize the Huber objective with elastic-net or group shrinkage and KKT check."""
+    p = x.shape[1]
+    n = len(y)
+    if lipschitz is None:
+        lipschitz = _estimate_lipschitz(x, n)
+    # Huber gradient has curvature <= 2 * lambda_max((1/n) X^T X) on centered X.
+    step = 1.0 / (2.05 * lipschitz)
+    solution = (
+        np.zeros(p, dtype=np.float32)
+        if init_beta is None
+        else np.array(init_beta, dtype=np.float32, copy=True)
+    )
     extrapolated = solution.copy()
-    intercept = intercept_extrapolated = float(y.mean())
+    intercept = intercept_extrapolated = (
+        float(np.mean(y, dtype=np.float64))
+        if init_intercept is None
+        else float(init_intercept)
+    )
 
     def loss(resid):
         absolute = np.abs(resid)
-        return np.mean(
-            np.where(absolute <= delta, absolute**2, delta * (2 * absolute - delta))
+        return float(
+            np.mean(
+                np.where(
+                    absolute <= delta, absolute**2, delta * (2 * absolute - delta)
+                ),
+                dtype=np.float64,
+            )
         )
 
+    x_sol = x @ solution if np.any(solution) else np.zeros(n, dtype=np.float32)
+    x_ext = x_sol.copy()
+    converged = False
+    iterations = 0
+    kkt = float("inf")
+    restart_k = 0
     for iteration in range(steps):
-        residual = x @ extrapolated + intercept_extrapolated - y
+        iterations = iteration + 1
+        if iteration > 0 and iteration % 50 == 0:
+            x_ext = x @ extrapolated
+        residual = x_ext + intercept_extrapolated - y
         grad_residual = 2 * np.clip(residual, -delta, delta)
-        grad = x.T @ grad_residual / len(y)
-        intercept_grad = float(grad_residual.mean())
+        grad = x.T @ grad_residual / n
+        intercept_grad = float(np.mean(grad_residual, dtype=np.float64))
         value = loss(residual)
-        for _ in range(30):
+        x_new = None
+        for _ in range(25):
             update = extrapolated - step * grad
             new_intercept = intercept_extrapolated - step * intercept_grad
             if group_width:
@@ -584,25 +744,91 @@ def _proximal_fit(x, y, delta, penalty, steps, *, group_width):
                 update /= 1 + step * 0.5 * penalty
             movement = update - extrapolated
             intercept_movement = new_intercept - intercept_extrapolated
-            bound = value + grad @ movement + intercept_grad * intercept_movement
-            bound += (movement @ movement + intercept_movement**2) / (2 * step)
-            if loss(x @ update + new_intercept - y) <= bound + 1e-10:
+            bound = value + float(grad @ movement) + intercept_grad * intercept_movement
+            bound += (float(movement @ movement) + intercept_movement**2) / (2 * step)
+            x_new = x @ update
+            if loss(x_new + new_intercept - y) <= bound + 1e-7 * (1.0 + value):
                 break
             step *= 0.5
         else:
             raise RuntimeError("Huber optimization failed to find a valid step")
-        change = np.linalg.norm(update - solution) + abs(new_intercept - intercept)
-        if change <= 1e-7:
-            return _Linear(update, new_intercept)
-        momentum = iteration / (iteration + 3)
+        change = float(np.linalg.norm(update - solution) + abs(new_intercept - intercept))
+        if change <= 1e-6 or iterations % 25 == 0 or iterations == steps:
+            sol_resid = x_new + new_intercept - y
+            sol_grad_r = 2 * np.clip(sol_resid, -delta, delta)
+            sol_grad = x.T @ sol_grad_r / n
+            sol_igrad = float(np.mean(sol_grad_r, dtype=np.float64))
+            kkt = _kkt_residual(update, sol_grad, sol_igrad, penalty, group_width)
+            if kkt <= kkt_tol or change == 0.0:
+                converged = kkt <= kkt_tol
+                return _Linear(update, new_intercept), {
+                    "iterations": iterations,
+                    "kkt_residual": kkt,
+                    "converged": converged,
+                }
+        # Adaptive FISTA restart when momentum opposes descent.
+        if (
+            float((extrapolated - update) @ (update - solution))
+            + (intercept_extrapolated - new_intercept) * (new_intercept - intercept)
+            > 0
+        ):
+            restart_k = 0
+        else:
+            restart_k += 1
+        momentum = restart_k / (restart_k + 3)
         extrapolated = update + momentum * (update - solution)
         intercept_extrapolated = new_intercept + momentum * (new_intercept - intercept)
-        solution, intercept = update, new_intercept
-    return _Linear(solution, intercept)
+        x_ext = x_new + momentum * (x_new - x_sol)
+        solution, intercept, x_sol = update, new_intercept, x_new
+    return _Linear(solution, intercept), {
+        "iterations": iterations,
+        "kkt_residual": kkt,
+        "converged": converged,
+    }
 
 
 def _validation_loss(y, prediction):
     return float(np.mean(np.square(y - prediction), dtype=np.float64))
+
+
+def _batch_linear_validation_losses(fits, x, y):
+    """Score multiple linear candidates in one chunked BLAS-3 pass over x."""
+    betas = np.column_stack([fit.beta for fit in fits]).astype(np.float64)
+    intercepts = np.array([fit.intercept for fit in fits], dtype=np.float64)
+    sse = np.zeros(len(fits), dtype=np.float64)
+    for start in range(0, len(y), CHUNK_ROWS):
+        index = slice(start, start + CHUNK_ROWS)
+        predictions = x[index].astype(np.float64) @ betas + intercepts
+        diff = predictions - y[index].astype(np.float64)[:, None]
+        sse += np.sum(diff * diff, axis=0)
+    return sse / len(y)
+
+
+def _batch_spline_validation_losses(fits, x, y):
+    """Score multiple GLM spline candidates sharing knots/mean/scale in one pass."""
+    knots, mean, scale = fits[0].knots, fits[0].mean, fits[0].scale
+    scaled_betas = np.column_stack(
+        [fit.fit.beta / scale for fit in fits]
+    ).astype(np.float32)
+    shifts = np.array(
+        [
+            float(fit.fit.intercept)
+            - float(
+                mean.astype(np.float64)
+                @ (fit.fit.beta.astype(np.float64) / scale.astype(np.float64))
+            )
+            for fit in fits
+        ],
+        dtype=np.float64,
+    )
+    sse = np.zeros(len(fits), dtype=np.float64)
+    for start in range(0, len(y), CHUNK_ROWS):
+        index = slice(start, start + CHUNK_ROWS)
+        basis = _splines(x[index], knots)
+        predictions = (basis @ scaled_betas).astype(np.float64) + shifts
+        diff = predictions - y[index].astype(np.float64)[:, None]
+        sse += np.sum(diff * diff, axis=0)
+    return sse / len(y)
 
 
 def _torch_predict(network, x, device):
@@ -849,54 +1075,70 @@ def _fit_candidates(
         delta = max(float(np.quantile(np.abs(y - y.mean()), 0.999)), 1e-7)
 
     if model in {"OLS", "OLS-3"}:
-        yield _linear_fit(x, y, delta, 8 if smoke else 35), {"huber_delta": delta}
+        fitted, stats = _linear_fit(x, y, delta, 10 if smoke else 50, device=device)
+        yield fitted, {"huber_delta": delta, **stats}
     elif model in {"PLS", "PCR"}:
         maximum = min(x.shape[1], len(y) - 1)
         candidates = (
-            range(1, 101) if appendix else ((1, 2) if smoke else (1, 3, 5, 10, 20, 35))
+            (0, 1, 2) if smoke else range(0, 101)
         )
         counts = sorted({min(k, maximum) for k in candidates})
         for components, fitted in _component_fits(x, y, model, counts):
             yield fitted, {"components": components}
     elif model in {"ENet", "GLM"}:
-        penalties = (
-            [0.001] if smoke else np.geomspace(1e-4, 1e-1, 10 if appendix else 5)
-        )
+        if smoke:
+            penalties = [0.001]
+        elif model == "ENet":
+            penalties = np.geomspace(1e-4, 1e-1, 20 if appendix else 12)
+        else:
+            penalties = np.geomspace(1e-4, 1e-1, 15 if appendix else 10)
         knots = None
         group_width = 0
         if model == "GLM":
             # Fit the quadratic spline knots to the training window alone.
             knots = _glm_knots(x, spline_parts)
             group_width = len(knots) + 2
-        # Equation 14 penalizes coefficients in the spline basis itself.
+        # Standardize both linear (ENet) and quadratic-spline (GLM) columns by
+        # training mean/SD per GKX MC_Reg.m so penalties are unit-invariant.
         standardized, mean, scale = _standardized_design(
             x,
             knots,
-            scale_columns=knots is None,
+            scale_columns=True,
             device=device,
             spline_parts=(
                 spline_parts if os.environ.get("GKX_CUDA_SPLINES") == "1" else None
             ),
             linear_parts=linear_parts,
         )
-        for penalty in penalties:
-            fitted = _proximal_fit(
+        lipschitz = _estimate_lipschitz(standardized, len(y))
+        warm_beta = None
+        warm_intercept = None
+        max_steps = 40 if smoke else (1000 if appendix else 500)
+        # Warm-start from largest to smallest penalty for fast KKT convergence.
+        for penalty in sorted((float(v) for v in penalties), reverse=True):
+            fitted, stats = _proximal_fit(
                 standardized,
                 y,
                 delta,
-                float(penalty),
-                40 if smoke else (250 if appendix else 120),
+                penalty,
+                max_steps,
                 group_width=group_width,
+                lipschitz=lipschitz,
+                init_beta=warm_beta,
+                init_intercept=warm_intercept,
             )
+            warm_beta, warm_intercept = fitted.beta, fitted.intercept
             if knots is None:
                 beta = fitted.beta / scale
                 result = _Linear(beta, fitted.intercept - mean @ beta)
             else:
                 result = _Spline(knots, mean, scale, fitted)
             parameters = {
-                "penalty": float(penalty),
+                "penalty": penalty,
                 "huber_delta": delta,
                 "device": standardized.computation_device,
+                "scale_columns": True,
+                **stats,
             }
             if standardized.computation_backend != "reference":
                 parameters["backend"] = standardized.computation_backend
@@ -906,7 +1148,7 @@ def _fit_candidates(
         feature_counts = (
             (3,)
             if smoke
-            else ((3, 5, 10, 20, 30, 50, 100, 200) if appendix else (5, 15, 30, 50))
+            else ((3, 5, 10, 20, 30, 50) if appendix else (5, 15, 30, 50))
         )
         trees = 4 if smoke else (300 if appendix else 100)
         for depth, features in product(
@@ -928,58 +1170,70 @@ def _fit_candidates(
     elif model == "GBRT":
         depths = (1,) if smoke else (1, 2)
         rates = (0.1,) if smoke else (0.01, 0.1)
-        checkpoints = (
-            (2, 5)
-            if smoke
-            else (range(1, 1001) if appendix else (25, 50, 100, 200, 350))
-        )
+        checkpoints = (2, 5) if smoke else range(1, 1001)
+        checkpoint_set = set(checkpoints)
         with _gbrt_matrices(x, vx) as (training, validation):
+            bins_scratch = (
+                Path(training.filename).parent
+                if isinstance(training, np.memmap) and training.filename is not None
+                else os.environ.get("GKX_GBRT_SCRATCH")
+                or os.environ.get("GKX_DESIGN_SCRATCH")
+            )
             reuse_bins = (
-                isinstance(training, np.memmap)
+                bins_scratch is not None
                 and os.environ.get("GKX_GBRT_REUSE_BINS") == "1"
             )
-            training_bins = None
-            if reuse_bins:
-                training_bins = {
-                    "path": Path(training.filename).with_name("training_bins")
-                }
             estimator = _SharedBinsGBRT if reuse_bins else HistGradientBoostingRegressor
-            for depth, rate in product(depths, rates):
-                fit = estimator(
-                    loss=_HuberTreeGradient(delta),
-                    learning_rate=rate,
-                    max_iter=max(checkpoints),
-                    max_depth=depth,
-                    max_leaf_nodes=2**depth,
-                    min_samples_leaf=1,
-                    max_bins=63 if not appendix else 255,
-                    early_stopping=False,
-                    random_state=seed,
+            bins_ctx = (
+                TemporaryDirectory(dir=bins_scratch, prefix=".gkx-bins-")
+                if reuse_bins
+                else None
+            )
+            try:
+                training_bins = (
+                    {"path": Path(bins_ctx.name) / "training_bins"}
+                    if bins_ctx is not None
+                    else None
                 )
-                with threadpool_limits(limits=jobs, user_api="openmp"):
-                    if reuse_bins:
-                        fit._training_bins = training_bins
-                    try:
-                        fit.fit(training, y)
-                    finally:
-                        if reuse_bins:
-                            fit._training_bins = None
-                    scores = (
-                        (_validation_loss(vy, prediction), stage)
-                        for stage, prediction in enumerate(
-                            fit.staged_predict(validation), 1
-                        )
-                        if stage in checkpoints
+                for depth, rate in product(depths, rates):
+                    fit = estimator(
+                        loss=_HuberTreeGradient(delta),
+                        learning_rate=rate,
+                        max_iter=max(checkpoints),
+                        max_depth=depth,
+                        max_leaf_nodes=2**depth,
+                        min_samples_leaf=1,
+                        max_bins=63 if smoke else 255,
+                        early_stopping=False,
+                        random_state=seed,
                     )
-                    _, count = min(scores)
-                    del fit._predictors[count:]
-                yield fit, {
-                    "depth": depth,
-                    "learning_rate": rate,
-                    "trees": count,
-                    "huber_delta": delta,
-                    "histogram_bins": fit.max_bins,
-                }
+                    with threadpool_limits(limits=jobs, user_api="openmp"):
+                        if reuse_bins:
+                            fit._training_bins = training_bins
+                        try:
+                            fit.fit(training, y)
+                        finally:
+                            if reuse_bins:
+                                fit._training_bins = None
+                        scores = (
+                            (_validation_loss(vy, prediction), stage)
+                            for stage, prediction in enumerate(
+                                fit.staged_predict(validation), 1
+                            )
+                            if stage in checkpoint_set
+                        )
+                        _, count = min(scores)
+                        del fit._predictors[count:]
+                    yield fit, {
+                        "depth": depth,
+                        "learning_rate": rate,
+                        "trees": count,
+                        "huber_delta": delta,
+                        "histogram_bins": fit.max_bins,
+                    }
+            finally:
+                if bins_ctx is not None:
+                    bins_ctx.cleanup()
     else:
         import torch
 
@@ -990,11 +1244,11 @@ def _fit_candidates(
             if smoke
             else (np.geomspace(1e-5, 1e-3, 5) if appendix else (1e-5, 1e-4, 1e-3))
         )
-        ensemble = 1 if smoke else (10 if appendix else 3)
+        ensemble = 1 if smoke else (10 if appendix else 5)
         epochs = (
             12
             if profile == "diagnostic"
-            else (4 if smoke else (100 if appendix else 40))
+            else (4 if smoke else (100 if appendix else 60))
         )
         batch_size = 512 if profile == "diagnostic" else (64 if smoke else 10_000)
         neural_x, neural_y, neural_vx = _neural_training_arrays(
@@ -1232,7 +1486,7 @@ def fit_predict(
     selection = []
     importance_values = []
     if device == "cuda" and any(
-        name.startswith("NN") or name in {"ENet", "GLM"} for name in names
+        name.startswith("NN") or name in {"OLS", "ENet", "GLM"} for name in names
     ):
         import torch
 
@@ -1263,7 +1517,13 @@ def fit_predict(
             )
         return _design(rows, design_columns, design_macros, levels, macro_stats)
 
-    macro_modes = {name in MACRO_SCALED_MODELS for name in names if name != "OLS-3"}
+    nn_macro_scale = os.environ.get("GKX_NN_MACRO_SCALE") == "1"
+    scaled_models = (
+        MACRO_SCALED_MODELS | {f"NN{k}" for k in range(1, 6)}
+        if nn_macro_scale
+        else MACRO_SCALED_MODELS
+    )
+    macro_modes = {name in scaled_models for name in names if name != "OLS-3"}
     single_design_mode = len(macro_modes) <= 1
     default_scaled = next(iter(macro_modes), False) if single_design_mode else False
 
@@ -1277,7 +1537,8 @@ def fit_predict(
         if sparse_only:
             levels = ()
         elif industry_codes is None:
-            levels = tuple(sorted(work.loc[train_mask, "sic2"].dropna().unique()))
+            valid_sic = work.loc[train_mask, "sic2"].dropna()
+            levels = tuple(sorted(valid_sic[valid_sic > 0].unique()))
         else:
             levels = tuple(industry_codes)
         if len(set(levels)) != len(levels):
@@ -1310,7 +1571,7 @@ def fit_predict(
                     active_scaled if active_scaled is not None else default_scaled
                 )
             else:
-                want_scaled = name in MACRO_SCALED_MODELS
+                want_scaled = name in scaled_models
             if active_scaled != want_scaled:
                 # Release previous design before switching macro scaling mode.
                 x = vx = tx = training_parts = neural_parts = None
@@ -1352,7 +1613,7 @@ def fit_predict(
                 fit_x, score_x, test_x = x, vx, tx
             best, parameters, loss = None, None, float("inf")
             with threadpool_limits(limits=jobs):
-                for fitted, params in _fit_candidates(
+                candidates = _fit_candidates(
                     name,
                     fit_x,
                     train_y,
@@ -1367,10 +1628,32 @@ def fit_predict(
                         training_parts if name == "ENet" and use_compact_enet else None
                     ),
                     neural_parts=neural_parts if name.startswith("NN") else None,
-                ):
-                    score = _validation_loss(valid_y, _predict(fitted, score_x))
-                    if score < loss:
-                        best, parameters, loss = fitted, params, score
+                )
+                if name in {"PLS", "PCR", "ENet"}:
+                    materialized = list(candidates)
+                    if materialized:
+                        losses = _batch_linear_validation_losses(
+                            [item[0] for item in materialized], score_x, valid_y
+                        )
+                        for (fitted, params), score in zip(materialized, losses):
+                            score_val = float(score)
+                            if score_val < loss:
+                                best, parameters, loss = fitted, params, score_val
+                elif name == "GLM":
+                    materialized = list(candidates)
+                    if materialized:
+                        losses = _batch_spline_validation_losses(
+                            [item[0] for item in materialized], score_x, valid_y
+                        )
+                        for (fitted, params), score in zip(materialized, losses):
+                            score_val = float(score)
+                            if score_val < loss:
+                                best, parameters, loss = fitted, params, score_val
+                else:
+                    for fitted, params in candidates:
+                        score = _validation_loss(valid_y, _predict(fitted, score_x))
+                        if score < loss:
+                            best, parameters, loss = fitted, params, score
                 if best is None:
                     raise RuntimeError(
                         f"{name} {year} produced no finite validation forecast"
