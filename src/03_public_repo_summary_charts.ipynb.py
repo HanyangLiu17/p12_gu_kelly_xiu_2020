@@ -20,6 +20,8 @@
 # ## Load and Format Data
 
 # %%
+"""Explore public repo data and chart rates relative to the federal funds target."""
+
 from pathlib import Path
 
 import pandas as pd

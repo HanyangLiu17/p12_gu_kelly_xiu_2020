@@ -1,3 +1,5 @@
+"""Combine cached FRED and OFR repo series and align policy rate dates."""
+
 from pathlib import Path
 
 import pandas as pd

@@ -149,7 +149,7 @@ else:
 
 ## Dates
 defaults["START_DATE"] = datetime.strptime("1957-03-01", "%Y-%m-%d")
-defaults["END_DATE"] = datetime.strptime("2016-12-31", "%Y-%m-%d")
+defaults["END_DATE"] = datetime.strptime("2025-12-31", "%Y-%m-%d")
 
 
 ## File paths

@@ -1,36 +1,282 @@
-"""Initial project tasks; empirical replication tasks will be added during development."""
+"""Run the FINM 32800 study in PyDoit with an offline default."""
+
+import hashlib
+import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from settings import config, create_directories
+from doit import get_var
+from doit.tools import config_changed
 
+ROOT = Path(__file__).resolve().parent
+SRC = ROOT / "src"
+sys.path.insert(0, str(SRC))
+from settings import config  # noqa: E402
+
+MODE = get_var("mode", "fixture")
+if MODE not in {"fixture", "historical"}:
+    raise ValueError("Use mode=fixture or mode=historical")
+DATA = config("DATA_DIR")
+PUBLIC = Path(get_var("public", DATA / "gkx-public"))
+END = get_var("end", config("END_DATE").strftime("%Y-%m"))
+DEFAULT_SNAPSHOT = "gkx-historical-2025" if END > "2016-12" else "gkx-historical"
+SNAPSHOT = Path(get_var("snapshot", DATA / DEFAULT_SNAPSHOT))
+PROFILE = get_var("profile", "course")
+DEVICE = get_var("device", "cpu")
+JOBS = get_var("jobs", "1")
+RUN_LABEL = PROFILE if MODE == "historical" and PROFILE != "course" else MODE
+OUTPUT = Path(get_var("output", config("OUTPUT_DIR") / f"gkx-{RUN_LABEL}"))
+SITE = Path(get_var("site_dir", ROOT / "docs"))
+PREPARED = get_var("prepared")
+PREFIX_PREPARED = get_var("prefix_prepared")
+PREFIX_OUTPUT = get_var("prefix_output")
+if PREFIX_OUTPUT and not PREFIX_PREPARED:
+    raise ValueError("prefix_output requires prefix_prepared")
+if PREFIX_PREPARED and (MODE != "historical" or END <= "2016-12"):
+    raise ValueError(
+        "prefix_prepared requires a historical update ending after 2016-12"
+    )
+PREPARATION_INPUTS = [
+    *(
+        SNAPSHOT / f"{name}.parquet"
+        for name in ("stocks", "annual", "quarterly", "links", "daily", "market")
+    ),
+    *(PUBLIC / name for name in ("manifest.json", "monthly.parquet", "cpi.parquet")),
+    *(
+        SRC / f"{name}.py"
+        for name in (
+            "gkx_prepare",
+            "gkx_study",
+            "gkx_panel",
+            "gkx_market_features",
+            "gkx_accounting_features",
+            "gkx_inputs",
+            "settings",
+        )
+    ),
+    ROOT / "uv.lock",
+]
+PREPARED_FILES = (
+    "manifest.json",
+    "panel.parquet",
+    "coverage.parquet",
+    "filter_counts.parquet",
+    "monthly.parquet",
+)
+if PREFIX_PREPARED:
+    PREPARATION_INPUTS.extend(Path(PREFIX_PREPARED) / name for name in PREPARED_FILES)
+
+
+def _default_prepared():
+    sources = []
+    for path in PREPARATION_INPUTS:
+        stat = path.stat() if path.is_file() else None
+        sources.append(
+            (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+            if stat
+            else (str(path.resolve()),)
+        )
+    key = hashlib.sha256(json.dumps([END, sources]).encode()).hexdigest()[:16]
+    return DATA / "gkx-prepared" / key
+
+
+PREPARED_PATH = Path(PREPARED) if PREPARED else _default_prepared()
+PERIODS = ["original"]
+PREPARED_MANIFEST = PREPARED_PATH / "manifest.json"
+if PREPARED and PREPARED_MANIFEST.is_file():
+    history = json.loads(PREPARED_MANIFEST.read_text())
+    if history["committed_end_return"] > history["original_end"]:
+        PERIODS.append("update")
+elif MODE == "fixture" or END > "2016-12":
+    PERIODS.append("update")
+REPORT_INPUTS = (
+    "table_01.csv",
+    "table_03.csv",
+    "table_04.csv",
+    "table_04_chart.png",
+    "table_05.csv",
+    "table_07.csv",
+    "table_08.csv",
+    "table_coverage.csv",
+    "coverage_yearly.csv",
+    "validation.csv",
+    "figure_04.png",
+    "figure_05.png",
+    "figure_09.png",
+    "figure_coverage.png",
+)
+EXHIBIT_PATHS = [
+    str(OUTPUT / period / filename) for period in PERIODS for filename in REPORT_INPUTS
+]
 DOIT_CONFIG = {
     "backend": "sqlite3",
-    "dep_file": ".doit-db.sqlite",
-    "default_tasks": ["config", "tests"],
+    "dep_file": str(ROOT / f".doit-db-{MODE}.sqlite"),
+    "default_tasks": ["tests", "study"],
 }
 
 
-def task_config():
-    """Create local data and output directories without downloading data."""
-    return {"actions": [create_directories], "clean": []}
-
-
 def task_tests():
-    """Run the inherited helper tests without credentials or external data."""
+    """Run the research and template helper tests offline."""
+    return {"actions": [[sys.executable, "-m", "pytest", "-q"]], "verbosity": 2}
+
+
+def task_public_inputs():
+    """Fetch the public monthly inputs and save source coverage and checksums."""
     return {
-        "actions": [[sys.executable, "-m", "pytest", "-q", "src/test_misc_tools.py"]],
+        "actions": [[sys.executable, str(SRC / "gkx_inputs.py"), str(PUBLIC)]],
+        "file_dep": [str(SRC / "gkx_inputs.py")],
+        "targets": [
+            str(PUBLIC / name)
+            for name in ("manifest.json", "monthly.parquet", "cpi.parquet")
+        ],
         "verbosity": 2,
-        "clean": [],
+    }
+
+
+def task_prepare():
+    """Prepare a reusable, ranked panel from local licensed and public inputs."""
+    if MODE == "historical" and not PREPARED:
+        prefix_args = ["--prefix", PREFIX_PREPARED] if PREFIX_PREPARED else []
+        yield {
+            "name": "historical",
+            "actions": [
+                [
+                    sys.executable,
+                    str(SRC / "gkx_prepare.py"),
+                    "--snapshot",
+                    str(SNAPSHOT),
+                    "--public",
+                    str(PUBLIC),
+                    "--output",
+                    str(PREPARED_PATH),
+                    "--end",
+                    END,
+                    "--feature-jobs",
+                    JOBS,
+                    *prefix_args,
+                ]
+            ],
+            "file_dep": [str(path) for path in PREPARATION_INPUTS],
+            "targets": [str(PREPARED_PATH / name) for name in PREPARED_FILES],
+            "verbosity": 2,
+        }
+
+
+def task_study():
+    """Build the panel, annual forecasts, paper exhibits, and validation."""
+    commands = [[sys.executable, str(SRC / "gkx_study.py"), "--output", str(OUTPUT)]]
+    task_dependencies = []
+    dependencies = [
+        str(path)
+        for path in sorted(SRC.glob("gkx_*.py"))
+        if path.stem not in {"gkx_report", "gkx_site_publication", "gkx_wrds_export"}
+    ]
+    dependencies += [str(SRC / "settings.py"), str(ROOT / "uv.lock")]
+    if MODE == "historical":
+        training = [
+            sys.executable,
+            str(SRC / "gkx_training.py"),
+            "--prepared",
+            str(PREPARED_PATH),
+            "--output",
+            str(OUTPUT),
+            "--profile",
+            PROFILE,
+        ]
+        commands = [
+            [*training, "train", "--device", DEVICE, "--jobs", JOBS],
+            [*training, "assemble"],
+        ]
+        if PREFIX_OUTPUT:
+            commands.insert(
+                0,
+                [
+                    *training,
+                    "inherit",
+                    "--prefix-prepared",
+                    PREFIX_PREPARED,
+                    "--prefix-output",
+                    PREFIX_OUTPUT,
+                ],
+            )
+        dependencies += [str(PREPARED_PATH / name) for name in PREPARED_FILES]
+        if not PREPARED:
+            task_dependencies.append("prepare:historical")
+    return {
+        "actions": commands,
+        "task_dep": task_dependencies,
+        "file_dep": dependencies,
+        "targets": [str(OUTPUT / "run_summary.json"), *EXHIBIT_PATHS],
+        "uptodate": [
+            config_changed(
+                {
+                    "profile": PROFILE,
+                    "device": DEVICE,
+                    "jobs": JOBS,
+                    "prefix_output": PREFIX_OUTPUT,
+                }
+            )
+        ],
+        "verbosity": 2,
+    }
+
+
+def task_pdf():
+    """Compile one LaTeX report covering the original sample and update."""
+    return {
+        "actions": [[sys.executable, str(SRC / "gkx_report.py"), "pdf", str(OUTPUT)]],
+        "task_dep": ["study"],
+        "file_dep": [
+            str(OUTPUT / "run_summary.json"),
+            str(SRC / "gkx_report.py"),
+            *EXHIBIT_PATHS,
+            *(
+                str(OUTPUT / name)
+                for name in (
+                    "component_grid_sensitivity.csv",
+                    "nn_ensemble_sensitivity.csv",
+                )
+                if (OUTPUT / name).is_file()
+            ),
+        ],
+        "targets": [str(OUTPUT / "report.pdf")],
+        "verbosity": 2,
     }
 
 
 def task_site():
-    """Build project documentation with ChartBook; no empirical results are registered yet."""
+    """Render the ChartBook catalog and executed notebook for each sample."""
     return {
-        "actions": ["chartbook docs build"],
-        "file_dep": ["README.md", "chartbook.toml", *map(str, Path("docs_src").rglob("*.md"))],
-        "targets": ["docs/index.html"],
-        "clean": [],
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_report.py"),
+                "site",
+                str(OUTPUT),
+                "--manifest",
+                str(ROOT / "chartbook.toml"),
+                "--site-dir",
+                str(SITE),
+            ]
+        ],
+        "task_dep": ["pdf"],
+        "file_dep": [str(ROOT / "chartbook.toml"), str(OUTPUT / "report.pdf")],
+        "targets": [str(SITE / "index.html")],
+        "uptodate": [False],
+        "verbosity": 2,
+    }
+
+
+def task_verify_replication():
+    """Check the original historical exhibits against the prespecified tolerances."""
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_diagnostics.py"),
+                str(OUTPUT / "original" / "validation.csv"),
+            ]
+        ],
+        "task_dep": ["study"],
+        "verbosity": 2,
     }

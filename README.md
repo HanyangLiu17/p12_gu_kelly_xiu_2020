@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Status: initial project scaffold. Replication results are not yet available.**
+**Status. The full 507 model-year historical `course` replication (1987–2016) and update (2017–2025) are complete and staged in `publication/p12/` (v1 baseline: 757/1,295 checks pass, 535 outside tolerance, 3 missing). Verified fixes for binary indicator encoding, linear-model macro scaling, CRSP CIZ terminal delisting returns, GHZ accounting conventions, Table 8 one-way turnover, and expanded tree grids are implemented in `src/`; the full `course-v2` rerun is in progress and will refresh `publication/p12/` once complete.**
 
 ## Team
 
@@ -20,16 +20,14 @@ nonlinear interactions among firm characteristics and macroeconomic conditions?
 
 ## Replication and update
 
-- [ ] Build 94 stock characteristics, eight macro predictors, industry dummies,
-  and the macro-characteristic interactions with point-in-time discipline.
-- [ ] Table 1: monthly out-of-sample stock-level predictive performance.
-- [ ] Table 3: Diebold-Mariano forecast comparisons.
-- [ ] Table 5: portfolio-level out-of-sample R-squared.
-- [ ] Figures 4 and 5 and Table 4: characteristic and macro variable importance.
-- [ ] Tables 7 and 8 and Figure 9: machine-learning portfolio performance.
-- [ ] Update the evaluation through the latest month jointly supported by the
-  required data sources; commit that end date after checking coverage.
-- [ ] Publish the report, cleaned-data tour notebook, and ChartBook site.
+| Deliverable | Status |
+| --- | --- |
+| Point-in-time panel with 94 stock characteristics, eight macro predictors, industry dummies and interactions | Built for both periods. Historical SIC definitions still differ from the authors' public sample. |
+| Tables 1, 3 and 5 for stock- and portfolio-level forecasts | Built from all 390 original-sample `course` forecasts. `validation.csv` records the differences from the published cells. |
+| Table 4 and Figures 4 and 5 for predictor importance | Built from the original-sample annual fits. Table 4 differs substantially from the published macro importance shares. |
+| Tables 7 and 8 and Figure 9 for portfolio performance | Built from the original-sample forecasts. Table 8 reports return and turnover coverage for each strategy. |
+| Update through the latest common data month | The update uses the same `course` profile and ends in December 2025. |
+| Report, data-tour notebook and ChartBook | The original-sample deliverables are under `_output/gkx-replication/`. The combined run builds the corresponding updated deliverables. |
 
 The initial replication dates are March 1957 through December 2016, with
 out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods.
@@ -123,70 +121,217 @@ tolerances before inspecting replication results. Produce a coverage table
 and an annual coverage figure with explanatory captions.
 
 Raw licensed data, passwords, tokens, and local `.env` files must stay outside
-Git. No data access credentials are required to run the initial scaffold checks.
+Git. The fixture and public-input workflows run without data access credentials.
 
 ## Setup and run
 
-Use Python 3.12. From a clean clone:
+Install uv and Python 3.12. PDF and site builds require LaTeX with
+`latexmk` and `pdflatex` on PATH.
 
 ```bash
-git clone https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
-cd p12_gu_kelly_xiu_2020
-python -m venv .venv
+uv sync --locked --python 3.12
+uv run --locked python -m doit
+uv run --locked python -m doit pdf site
 ```
 
-Activate the environment:
+The default run uses generated stock and macro observations to exercise all
+13 model families and produce the requested exhibits under
+`_output/gkx-fixture`. Open `docs/index.html` for the local ChartBook catalog.
+The report and site label generated data throughout.
 
-```powershell
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-```
+### Historical inputs
+
+`uv run --locked python -m doit public_inputs` downloads Welch–Goyal,
+Kenneth French and FRED monthly inputs. It records checksums and the latest
+consecutive month supported by the public sources in
+`_data/gkx-public/manifest.json`.
+
+The historical workflow reads the authorized WRDS snapshot under
+`_data/gkx-historical-2025` by default. It expects six Parquet files.
+
+| File | Contents |
+| --- | --- |
+| `stocks.parquet` | Monthly CRSP, including inactive securities' realized returns when available, exchange, SIC group and point-in-time S&P 500 membership |
+| `daily.parquet` | Daily CRSP returns, closing price, volume, shares and bid/ask |
+| `annual.parquet` | Compustat annual fundamentals by GVKEY and fiscal statement date |
+| `quarterly.parquet` | Compustat quarterly fundamentals and earnings announcement dates |
+| `links.parquet` | Valid-date CCM link history between PERMNO and GVKEY |
+| `market.parquet` | Daily CRSP equal-weighted market returns, including distributions |
+
+When ready to authenticate, run the explicit WRDS exporter. It uses
+`WRDS_USERNAME` and libpq authentication through `~/.pgpass`. Use a new
+snapshot destination when refreshing an export.
 
 ```bash
-# macOS / Linux
-source .venv/bin/activate
+uv run --locked python src/gkx_wrds_export.py --connect --through 2025-12 --output _data/gkx-historical-2025
 ```
 
-For the initial scaffold checks:
+December 2025 is the latest month jointly covered by the public predictors and
+the verified CRSP returns. The original evaluation spans January 1987 through
+December 2016. The update spans January 2017 through December 2025 and follows
+the same annual refits and rolling validation design. The first update
+forecast uses the December 2016 formation values.
 
 ```bash
-python -m pip install -r requirements-ci.txt
-python -m doit
+uv run --locked python -m doit mode=historical pdf site profile=course jobs=4
 ```
 
-For the full template environment, install `requirements.txt` instead. LaTeX
-reports will also require a LaTeX distribution. Copy `.env.example` to a local
-`.env` and enter your own WRDS username when developing the data pulls.
-Keep analysis dates in `src/settings.py`, not in `.env`.
-
-Available tasks:
+The `pdf` and `site` tasks run preparation and training as dependencies. Use
+`prepared=PATH` to reuse a prepared panel, or `snapshot=PATH` to use a WRDS
+export stored elsewhere. For a separate original-only run, use the December
+2016 snapshot under `_data/gkx-historical` and select the cutoff explicitly.
 
 ```bash
-python -m doit list
-python -m doit config
-python -m doit tests
-python -m doit site  # requires ChartBook from requirements.txt
+uv run --offline --locked python -m doit mode=historical end=2016-12 output=_output/gkx-replication site_dir=_output/gkx-replication/site profile=course jobs=4 pdf site
 ```
 
-Currently, the default pipeline creates local directories and runs inherited
-template helper tests. It does **not** yet download the research panel, train
-models, or reproduce the paper. Add those tasks as the project is implemented.
-The `site` task builds the current project documentation to `docs/`; GitHub
-Pages publication is a later project milestone.
+Once the environment and input snapshots are in place, this command uses local
+files. For an already prepared original panel built with the current feature
+definitions, add `prepared=PATH`. Use `verify_replication` with the same
+configuration to test the original sample against the prespecified tolerances.
+A failed check prints counts by exhibit and exits with a nonzero status. The
+PDF and ChartBook remain available for inspecting those differences.
+
+For an update based on an existing original run, provide
+`prefix_prepared=PATH` and `prefix_output=PATH` to the historical command.
+The first points to the December 2016 prepared panel, and the second points
+to the original result directory for the same profile. The pipeline verifies
+the prefix and imports its completed forecasts before training. If the original
+run is complete, only the 117 model-year forecasts for 2017 through 2025
+need to be fitted. Use `prepared=PATH` as well if the combined update panel
+has already been prepared with that prefix.
+
+On a machine with limited memory, the serial runner starts a fresh process
+for each group of model years and reuses completed checkpoints. Use the
+same panel and output paths when restarting after an interruption.
+
+```bash
+GKX_COURSE_DEVICE=cuda bash scripts/run_gkx_course.sh \
+  _output/gkx-original/prepared-terminal-returns _output/gkx-replication \
+  _output/gkx-update-current/prepared _output/gkx-update-current/course
+```
+
+Omit `GKX_COURSE_DEVICE=cuda` for a CPU-only run. The runner defaults to six
+CPU workers. Set `GKX_COURSE_JOBS` to adjust this. Once training is complete,
+the runner builds both reports and sites, writes an `acceptance.log` for each
+original-sample comparison and writes `update/acceptance.log` for the updated
+sample's data checks. Exit code 3 means at least one numerical check failed.
+Set `GKX_COURSE_FINALIZE=1` to verify the full artifacts, stage the local
+`publication/p12` bundle, and update `docs/` at the end of this historical run.
+While fitting GBRT, the serial runner stores its float64 training and validation
+matrices in a temporary disk directory within the original output. Run it on
+a filesystem with enough space for those matrices.
+
+On Midway, submit one array task per forecast year from the repository root
+with a shared prepared panel and output directory for each sample. The array
+tasks reuse checkpoints and accept an optional list of model names after the
+first forecast year.
+
+```bash
+sbatch --account=finm32800 --partition=caslake --array=0-29%6 \
+  scripts/run_gkx_midway.sh \
+  _output/gkx-original/prepared-terminal-returns _output/gkx-replication 1987
+sbatch --account=finm32800 --partition=caslake --array=0-8%6 \
+  scripts/run_gkx_midway.sh \
+  _output/gkx-update-current/prepared _output/gkx-update-current/course 2017
+```
+
+Choose array concurrency to fit the allocation and set the Slurm memory and
+time limits if the node or model requires more. The default is CPU. GPU jobs
+require a GPU allocation and `GKX_DEVICE=cuda`. Once both arrays have finished,
+run the serial command above to inherit the original checkpoints, finish any
+missing fits, and produce the reports and validation logs.
+
+`device=cuda` enables CUDA for neural estimators and for the penalized models
+when their inputs fit on the device. The `course` profile
+fits all eligible training and validation observations, reduces the model
+grids and neural ensembles, and uses up to 63 histogram bins for boosting. The
+`appendix` profile uses denser candidate grids and the ten-network ensemble.
+On compatible Linux CUDA systems, `GKX_CUDA_SPLINES=1` enables compact GLM
+input storage while preserving the spline basis and the matrix product order.
+It uses Triton from the Torch environment. When its installed path contains
+spaces, `TRITON_PTXAS_PATH` can point to a space-free symlink to `ptxas`.
+The `diagnostic` profile uses smaller grids and up to 12,000 seeded rows each
+per annual fit and validation window. It forecasts every eligible held-out
+stock-month. Use it to check data alignment and exhibit generation before
+submitting the full fitting jobs.
+
+The report measures two reductions on the first forecast year. PLS and PCR
+compare the six-setting course grid with all 100 component counts. NN4
+compares three with ten members at the saved course candidate's settings,
+using the same first three seeds and the device recorded in its checkpoint.
+
+```bash
+uv run --offline --locked python -m doit mode=historical profile=diagnostic prepared=_output/gkx-update-current/prepared prefix_prepared=_output/gkx-original/prepared-terminal-returns prefix_output=_output/gkx-replication-terminal-diagnostic output=_output/gkx-update-current/diagnostic site_dir=_output/gkx-update-current/diagnostic/site jobs=2 pdf site
+```
+
+Review `model_selection.csv` for per-model parameters and `validation.csv`
+for the original-sample numerical checks. Thresholds in
+`src/gkx_diagnostics.py` were set before viewing historical results. The
+prepared panel preserves each month's raw feature coverage and the source
+hashes. Historical training saves forecasts by year and model, so it can resume
+after an interrupted run.
+
+Regenerate figures from the pipeline after changing the code or inputs.
+For the historical course sample, `assemble` reads the 390 saved checkpoints
+and writes the figure data and images together without refitting the models.
+
+```bash
+uv run --offline --locked python src/gkx_training.py \
+  --prepared _output/gkx-original/prepared-terminal-returns \
+  --output _output/gkx-replication --profile course assemble
+```
+
+### Evaluation choices
+
+The panel fills a missing CRSP monthly outcome from daily returns only when
+every trading session from the first session of the month through the
+terminal zero-price record has a valid return. It multiplies daily gross
+returns through that record, using the same compounding convention as CRSP
+CIZ. Monthly observations take precedence. Other gaps stay missing.
+[CRSP CIZ return methodology](https://www.crsp.org/wp-content/uploads/guides/CRSP_US_Stock_%26_Indexes_Databases_Summary_of_CIZ_Differences_to_Legacy_Files.pdf#page=2)
+
+Table 5 uses the expanding mean of portfolio returns observed before each
+forecast month (`prior_mean_r2_pct`). The paper describes a naïve constant
+forecast and leaves its estimation window unspecified. The export also includes
+the zero-benchmark score (`r2_oos_pct`). Table 3 and
+Table 8 use a three-month HAC bandwidth. Portfolio results report their
+paired-month counts. They rescale observed holdings within a leg when at least
+95% of the formation weight has realized returns. The same minimum applies to
+prior holdings when calculating turnover. Table 8 reports months with rescaled
+prior weights and months with insufficient coverage. Figure 9 compounds
+monthly excess returns for the value-weighted deciles and the S&P 500,
+restarting each affected path after a missing month. The update uses
+prior holdings for its first turnover observation when those holdings are present.
+The model implementation
+discovers two-digit SIC groups within each training window and records the
+resulting count. Full replication requires reconciling the industry coding
+against the paper's 74 dummies and verifying CRSP version and Compustat filing
+and revision differences in the historical panel.
+
+`scripts/audit_gkx_ols.py` quantifies which years account for the full-feature
+Huber OLS error and reconstructs its effective slopes from saved forecasts.
+The audit measures training support for the implicated characteristics and
+records differences in the underlying accounting definitions.
+
+The asset-growth characteristic follows the sign in the authors' public panel.
+The comparison paired the public values with Compustat available by the
+formation date from March 1957 through July 1971. In that sample 97.6% of the
+paired values match the negative of current-to-prior asset growth. The optional
+`src/gkx_author_audit.py` command compares the prepared panel with the complete
+months in a local prefix of the authors' public ZIP and records the byte range,
+checksum, panel overlap and feature-level rank correlations.
 
 ## Repository structure
 
-- `src/`: settings, template helpers, and data-source examples; project cleaning
-  and analysis should live in separate modules here.
-- `dodo.py`: initial PyDoit entry point.
-- `reports/`: LaTeX templates; replace example content with the project report.
-- `docs_src/` and `chartbook.toml`: ChartBook documentation and artifact registry.
-- `_data/` and `_output/`: ignored local data and generated outputs.
-- `.github/`: scaffold checks and pull request checklist.
-
-The scaffold retains optional template examples. They are not project results
-and are not part of the default pipeline. `requirements.txt` is the authoritative
-installation file for this project's pip workflow.
+- `src/gkx_inputs.py` and `src/gkx_*features.py` acquire public inputs and build dated features.
+- `src/gkx_panel.py` aligns accounting and stock observations and ranks the panel.
+- `src/gkx_models.py` fits models and produces forecasts and importance measures.
+- `src/gkx_exhibits.py` and `src/gkx_diagnostics.py` compute tables, figures, and validation.
+- `src/gkx_prepare.py` writes the ranked panel, coverage, and source manifests.
+- `dodo.py`, `src/gkx_training.py`, `src/gkx_study.py`, and `src/gkx_report.py` orchestrate the study and render results.
+- `chartbook.toml` records published aggregate series and their sources.
+- `tests/` exercises the code without WRDS credentials.
 
 ## Collaboration and submission
 
@@ -196,6 +341,22 @@ a teammate's PR. Everyone should understand the full pipeline.
 
 The graded version is `main` as it stands 24 hours before the final meeting.
 The final project must run from a clean clone following this README alone.
+
+The `Publish historical ChartBook` workflow can be dispatched from GitHub
+Actions after Pages is configured to use Actions and the team has reviewed
+the publication inputs. To stage those inputs from a complete two-period
+historical `course` run, use the aggregate export command below and review
+the generated files before committing the publication package.
+
+```bash
+uv run --offline --locked python src/gkx_site_publication.py \
+  _output/gkx-update-current/course publication/p12
+```
+
+The workflow builds the report and ChartBook from the staged summary, tables
+and figures. To publish a clearly labeled diagnostic preview, stage the
+diagnostic output with `--profile diagnostic` and select `diagnostic` at
+dispatch. Locally generated `docs/` also contains the diagnostic preview.
 
 ## Template provenance
 
@@ -210,5 +371,6 @@ Gu, Shihao, Bryan Kelly, and Dacheng Xiu. 2020. "Empirical Asset Pricing via
 Machine Learning." *The Review of Financial Studies* 33(5): 2223-2273.
 [DOI](https://doi.org/10.1093/rfs/hhaa009).
 
-- [Project description](https://finm-32800.github.io/FinalProject/potential_final_projects.html)
+- [P12 project description](https://finm-32800.github.io/FinalProject/potential_final_projects.html#empirical-asset-pricing-via-machine-learning)
+- [Internet appendix](https://dachxiu.chicagobooth.edu/download/ML_supp.pdf)
 - [Final project rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
