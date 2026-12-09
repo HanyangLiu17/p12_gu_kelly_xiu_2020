@@ -4,6 +4,36 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 **Status: implementation in progress. Replication results are not yet available.**
 
+### Current full-history run and Git-delivered recovery
+
+The latest supplied full-history snapshot, dated 2026-12-09 at approximately
+19:02 UTC, reported 185/494 accepted model-years for 1987-2024, including
+164/390 for the original paper period. Neural coverage was 142/190, with 36
+CUDA-memory failures and 12 portable-export check failures. These are saved
+snapshot counts, not a current live scheduler query. The historical first-year
+records below predate the full-history acceleration.
+
+Recovery v3 is now delivered on `implement-b-and-wrds-panel` through Git:
+
+```bash
+cd /project/finm32800/hanyangliu/p12_gu_kelly_xiu_2020
+git pull --ff-only
+"$HOME/.venvs/p12/bin/python" scripts/recovery_v3.py --start
+"$HOME/.venvs/p12/bin/python" scripts/recovery_v3.py --status
+```
+
+The versioned payload preserves existing installed runtime files and active
+workers. It validates their hashes and adds missing helpers. Recovery keeps
+accepted forecasts, verifies two actual failed neural cases before expanding
+to four GPU allocations, and requests up to 32 additional non-GLM CPU cases
+within an 80-job total-user CPU ceiling. The recorded deadline is 2026-12-10
+13:00 America/Chicago; actual scheduling and completion remain unverified here.
+See [the Git delivery guide](runtime/recovery_v3/README.md) and
+[the numerical recovery details](runtime/recovery_v3/files/RECOVERY_V3.md).
+No standalone download or clipboard upload is needed for this route.
+
+### Earlier panel and first-year checkpoints
+
 The corrected original-WRDS panel completed on Midway: 4,388,651 formation stock-months,
 4,369,070 observed next-month outcomes, 94 characteristics, 74 frozen industry
 columns and a 920-input design, covering target returns from 1957-03 to 2024-12.

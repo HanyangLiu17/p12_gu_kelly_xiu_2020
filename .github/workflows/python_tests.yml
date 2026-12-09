@@ -22,6 +22,8 @@ jobs:
       - name: Install check dependencies
         run: python -m pip install -r requirements-ci.txt
       - name: Check Python syntax
-        run: python -m compileall -q src scripts dodo.py
+        run: python -m compileall -q src scripts runtime dodo.py
+      - name: Verify and stage versioned recovery helpers
+        run: python scripts/recovery_v3.py --install-only
       - name: Run credential-free project checks
         run: python -m doit
