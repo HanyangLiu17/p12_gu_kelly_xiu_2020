@@ -37,7 +37,16 @@ out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods
 The first [average trading cost estimates](extension/average_costs/RESULTS.md)
 use the published v1 Table 8 aggregates.
 
-**Status: team-selected proposal; instructor agreement and implementation pending.**
+The [monthly transaction-cost workflow](extension/monthly_costs/README.md)
+extends those estimates to OLS-3+H, ENet+H, NN3 and NN4. It validates a saved
+replication handoff, calculates matched-month net returns, Sharpe ratios,
+drawdowns and illustrative wealth, and runs independently of model training.
+The historical handoff is pending; the synthetic demonstration is available
+now through `uv run --locked python -m doit monthly_costs_demo`.
+
+**Status: average-cost estimates available; monthly analysis implemented and
+tested on synthetic inputs. Historical monthly results and the final
+consultation record are pending.**
 
 ### Research question
 

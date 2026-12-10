@@ -24,6 +24,11 @@ SNAPSHOT = Path(get_var("snapshot", DATA / DEFAULT_SNAPSHOT))
 PROFILE = get_var("profile", "course")
 DEVICE = get_var("device", "cpu")
 JOBS = get_var("jobs", "1")
+COST_HANDOFF = get_var("cost_handoff")
+COST_TURNOVER_UNITS = get_var("turnover_units")
+COST_SOURCE_REF = get_var("cost_source_ref")
+COST_OUTPUT = Path(get_var("cost_output", config("OUTPUT_DIR") / "monthly_costs"))
+COST_FIXTURE = config("OUTPUT_DIR") / "monthly_cost_fixture"
 RUN_LABEL = PROFILE if MODE == "historical" and PROFILE != "course" else MODE
 OUTPUT = Path(get_var("output", config("OUTPUT_DIR") / f"gkx-{RUN_LABEL}"))
 SITE = Path(get_var("site_dir", ROOT / "docs"))
@@ -120,6 +125,92 @@ def task_tests():
     return {"actions": [[sys.executable, "-m", "pytest", "-q"]], "verbosity": 2}
 
 
+def task_monthly_costs_demo():
+    """Exercise the extension on labeled synthetic data without WRDS or training."""
+    from gkx_cost_inputs import HANDOFF_FILES
+    from gkx_monthly_costs import RESULT_FILES
+
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_cost_fixture.py"),
+                "--out",
+                str(COST_FIXTURE),
+            ]
+        ],
+        "file_dep": [
+            str(SRC / name)
+            for name in (
+                "gkx_cost_fixture.py",
+                "gkx_cost_inputs.py",
+                "gkx_monthly_costs.py",
+                "gkx_monthly_cost_report.py",
+                "gkx_average_costs.py",
+            )
+        ],
+        "targets": [str(COST_FIXTURE / "results" / name) for name in RESULT_FILES]
+        + [str(COST_FIXTURE / "handoff" / name) for name in HANDOFF_FILES],
+        "verbosity": 2,
+    }
+
+
+def task_monthly_costs():
+    """Use the completed replication handoff, independently of the training tasks."""
+    from gkx_cost_inputs import HANDOFF_FILES
+    from gkx_monthly_costs import RESULT_FILES
+
+    if not COST_HANDOFF or not COST_SOURCE_REF or not COST_TURNOVER_UNITS:
+        # Keep discovery and the default offline workflow functional before the
+        # team supplies the handoff. An explicit incomplete request fails clearly.
+        return {
+            "actions": [(_require_cost_handoff,)],
+            "verbosity": 2,
+        }
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_monthly_costs.py"),
+                "--handoff",
+                COST_HANDOFF,
+                "--out",
+                str(COST_OUTPUT),
+                "--turnover-units",
+                COST_TURNOVER_UNITS,
+                "--source-ref",
+                COST_SOURCE_REF,
+            ]
+        ],
+        "file_dep": [str(Path(COST_HANDOFF) / name) for name in HANDOFF_FILES]
+        + [
+            str(SRC / name)
+            for name in (
+                "gkx_cost_inputs.py",
+                "gkx_monthly_costs.py",
+                "gkx_monthly_cost_report.py",
+                "gkx_average_costs.py",
+            )
+        ],
+        "targets": [str(COST_OUTPUT / name) for name in RESULT_FILES],
+        "uptodate": [
+            config_changed(
+                {
+                    "turnover_units": COST_TURNOVER_UNITS,
+                    "source_ref": COST_SOURCE_REF,
+                }
+            )
+        ],
+        "verbosity": 2,
+    }
+
+
+def _require_cost_handoff():
+    raise ValueError(
+        "Supply cost_handoff=PATH, turnover_units=one-way or buys-plus-sells, and cost_source_ref=RUN_ID; see extension/monthly_costs/README.md"
+    )
+
+
 def task_public_inputs():
     """Fetch the public monthly inputs and save source coverage and checksums."""
     return {
@@ -169,7 +260,17 @@ def task_study():
     dependencies = [
         str(path)
         for path in sorted(SRC.glob("gkx_*.py"))
-        if path.stem not in {"gkx_report", "gkx_site_publication", "gkx_wrds_export"}
+        if path.stem
+        not in {
+            "gkx_report",
+            "gkx_site_publication",
+            "gkx_wrds_export",
+            "gkx_average_costs",
+            "gkx_cost_inputs",
+            "gkx_cost_fixture",
+            "gkx_monthly_costs",
+            "gkx_monthly_cost_report",
+        }
     ]
     dependencies += [str(SRC / "settings.py"), str(ROOT / "uv.lock")]
     if MODE == "historical":
