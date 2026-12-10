@@ -49,6 +49,9 @@ TABLES = {
     ),
     "table_08": (
         "Table 8. Long-short portfolio performance",
+        "Drawdown reports both simple percentage wealth loss (Simple DD) and cumulative "
+        "log-return drawdown (Log DD, GKX p. 2267, used for published Table 8 validation; "
+        "Log DD can exceed 100 percent when cumulative log wealth declines by more than 1.0). "
         "Turnover reports both one-way (Table 8 replication convention) and full two-way "
         "traded dollars per dollar of strategy capital using prior holdings with at least "
         "95 percent of each leg's weight observed.",
@@ -161,7 +164,8 @@ DISPLAY = {
     "stock_months": "Stock-months",
     "reference_correlation": "Reference corr.",
     "adjusted_p_value": "Adj. p",
-    "max_drawdown_pct": "Max DD (%)",
+    "max_drawdown_pct": "Simple DD (%)",
+    "max_log_drawdown_pct": "Log DD (%)",
     "max_one_month_loss_pct": "Max 1M loss (%)",
     "mean_ret_pct": "Mean (%)",
     "alpha_pct": "Alpha (%)",
@@ -267,7 +271,7 @@ def _table_for_report(key, frame):
     elif key == "table_08":
         frame = frame.drop(
             columns=[
-                "max_log_drawdown_pct",
+                "missing_months",
                 "turnover_adjusted_months",
                 "factor_months",
                 "adjusted_months",
@@ -804,8 +808,8 @@ def _notebook(staging, manifest, period, *, unified=False):
                 risk = pd.read_csv(data_dir / 'table_08.csv')
                 risk.loc[
                     risk['model'].isin(['OLS-3', 'RF', 'GBRT', 'NN3']) & risk['weighting'].eq('VW'),
-                    ['model', 'mean_ret_pct', 'max_drawdown_pct', 'turnover_pct',
-                     'full_turnover_pct', 'months', 'turnover_months'],
+                    ['model', 'mean_ret_pct', 'max_drawdown_pct', 'max_log_drawdown_pct',
+                     'turnover_pct', 'full_turnover_pct', 'months', 'turnover_months'],
                 ].round(2)
                 """)
             ),
