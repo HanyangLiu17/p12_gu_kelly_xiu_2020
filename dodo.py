@@ -793,24 +793,17 @@ def task_team_site():
     """Execute the combined data tour and render the historical ChartBook locally."""
 
     def render():
-        import nbformat
-        from nbclient import NotebookClient
-
         team = Path(
             get_var("team_output", config("OUTPUT_DIR") / "team-review")
         ).resolve()
         site = Path(
             get_var("team_site_dir", config("OUTPUT_DIR") / "team-site")
         ).resolve()
-        path = team / "data_tour.ipynb"
-        notebook = nbformat.read(path, as_version=4)
-        NotebookClient(
-            notebook,
-            kernel_name="python3",
-            timeout=120,
-            resources={"metadata": {"path": str(team)}},
-        ).execute()
-        nbformat.write(notebook, path)
+        subprocess.run(
+            [sys.executable, str(TEAM / "catalogue.py"), "data_tour.ipynb"],
+            cwd=team,
+            check=True,
+        )
         subprocess.run(
             [
                 "chartbook",

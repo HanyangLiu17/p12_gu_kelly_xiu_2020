@@ -164,3 +164,45 @@ def write_catalogue(root):
         + "</main></html>",
         encoding="utf-8",
     )
+
+
+def execute_tour(path):
+    """Execute the project-owned notebook in an isolated IPython process and retain rich tables."""
+    import nbformat
+    from IPython.core.interactiveshell import InteractiveShell
+    from IPython.utils.capture import capture_output
+
+    notebook = nbformat.read(path, as_version=4)
+    shell = InteractiveShell.instance()
+    count = 0
+    for cell in notebook.cells:
+        if cell.cell_type != "code":
+            continue
+        with capture_output() as output:
+            run = shell.run_cell(cell.source, store_history=False)
+        run.raise_error()
+        count += 1
+        cell.execution_count = count
+        cell.outputs = [
+            nbformat.v4.new_output("stream", name=name, text=value)
+            for name, value in (("stdout", output.stdout), ("stderr", output.stderr))
+            if value
+        ]
+        for display in output.outputs:
+            cell.outputs.append(
+                nbformat.v4.new_output(
+                    "display_data", data=display.data, metadata=display.metadata
+                )
+            )
+    nbformat.validate(notebook)
+    nbformat.write(notebook, path)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Execute the fixed team data tour from its result directory."
+    )
+    parser.add_argument("notebook", type=Path)
+    execute_tour(parser.parse_args().notebook)
