@@ -9,8 +9,6 @@ on:
         type: choice
         options:
           - appendix
-          - course
-          - diagnostic
         default: appendix
 
 permissions:
@@ -40,11 +38,8 @@ jobs:
           sudo apt-get install -y latexmk texlive-latex-extra
           uv sync --locked --python 3.12
       - name: Build Pages from approved aggregate exhibits
-        env:
-          GKX_PUBLISH_PROFILE: ${{ inputs.profile }}
         run: |
-          uv run --locked python src/gkx_site_publication.py publication/p12 "$RUNNER_TEMP/gkx-aggregate" --profile "$GKX_PUBLISH_PROFILE"
-          uv run --locked python src/gkx_report.py pdf "$RUNNER_TEMP/gkx-aggregate"
+          uv run --locked python -m doit verify_cost_publication review_report review_output="$RUNNER_TEMP/gkx-aggregate"
           uv run --locked python src/gkx_report.py site "$RUNNER_TEMP/gkx-aggregate" --site-dir "$RUNNER_TEMP/gkx-site"
       - uses: actions/upload-pages-artifact@v3
         with:

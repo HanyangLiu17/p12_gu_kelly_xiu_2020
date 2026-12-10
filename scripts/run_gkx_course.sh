@@ -105,6 +105,7 @@ render_sample() {
     local sample=$1 output=$2
     local -n runner=$sample
     "${runner[@]}" assemble
+    "$python" -u src/gkx_transaction_costs.py --assembled "$output" --out "$output/transaction_costs"
     "$python" -u src/gkx_report.py pdf "$output"
     "$python" -u src/gkx_report.py site "$output" --manifest "$root/chartbook.toml" --site-dir "$output/site"
 }

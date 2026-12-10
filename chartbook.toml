@@ -126,3 +126,134 @@ name = "Annual pre-imputation coverage by reporting frequency reveals gaps in so
 path = "figure_coverage.html"
 dataframe = "annual_coverage"
 docs = "Annual pre-imputation coverage by reporting frequency reveals gaps in source history."
+
+# The unified extension builds a separate cross-period catalog.
+[notebooks.cost_tour]
+name = "Transaction costs: data and research tour"
+path = "cost_tour.ipynb"
+
+[dataframes.cost_baseline]
+name = "Monthly portfolio inputs"
+path = "cost_baseline.csv"
+sources = ["CRSP/Compustat and the reviewed GKX forecast-sorted long-short portfolios"]
+docs = "All models in Tables 7/8, monthly excess returns and total traded dollars; licensed raw data are not shared."
+
+[dataframes.cost_monthly]
+name = "Monthly net returns by fee"
+path = "cost_monthly.csv"
+sources = ["cost_baseline"]
+docs = "Fixed portfolios with cost drag per dollar of full two-way trading; flags identify common months."
+
+[dataframes.cost_summary]
+name = "Transaction-cost performance by model"
+path = "cost_summary.csv"
+sources = ["cost_monthly"]
+docs = "Mean returns, Sharpe, drawdown, cumulative return, ranks and absolute break-even fee."
+
+[dataframes.cost_paths]
+name = "Monthly wealth and drawdown"
+path = "cost_paths.csv"
+sources = ["cost_monthly"]
+docs = "Unit-capital excess-return wealth illustration, not a financing simulation."
+
+[dataframes.turnover_performance]
+name = "Model-family turnover and gross performance"
+path = "turnover_performance.csv"
+sources = ["cost_summary"]
+docs = "Matched model means and model-family classifications."
+
+[dataframes.turnover_return_association]
+name = "Turnover and gross return associations"
+path = "turnover_return_association.csv"
+sources = ["turnover_performance"]
+docs = "Pearson and rank correlations among model means; descriptive only."
+
+[dataframes.benchmark_comparison]
+name = "Incremental economic value vs OLS-3"
+path = "benchmark_comparison.csv"
+sources = ["cost_monthly", "cost_summary"]
+docs = "Relative net premiums, threshold classifications and paired HAC intervals."
+
+[dataframes.period_decomposition]
+name = "Change in net performance across samples"
+path = "period_decomposition.csv"
+sources = ["cost_summary"]
+docs = "Update minus original: gross mean change and trading-cost saving."
+
+[dataframes.flat_signal_diagnostic]
+name = "Flat forecast prevalence"
+path = "flat_signal_diagnostic.csv"
+sources = ["cost_baseline"]
+docs = "Counts of months without cross-sectional ranking information."
+
+[dataframes.flat_signal_performance]
+name = "Performance conditional on flat signals"
+path = "flat_signal_performance.csv"
+sources = ["cost_monthly"]
+docs = "Descriptive conditional means; no change to the strategy."
+
+[dataframes.robustness_model_status]
+name = "Flat-forecast robustness model selection"
+path = "robustness_model_status.csv"
+sources = ["cost_baseline"]
+docs = "Classify models across both periods; only complete known flags with zero flat months qualify for the fixed never-flat subset."
+
+[dataframes.robustness_summary]
+name = "Full and never-flat model comparisons"
+path = "robustness_summary.csv"
+sources = ["cost_summary", "robustness_model_status"]
+docs = "Positive gross and net returns, descriptive cross-model associations, NN depth and NN4 versus OLS-3 comparisons on the unchanged primary calendar."
+
+[dataframes.robustness_conditional]
+name = "Affected-model conditional performance"
+path = "robustness_conditional.csv"
+sources = ["cost_monthly", "robustness_model_status"]
+docs = "Fixed realized positions and transactions, including and excluding flat and transition months, matched to OLS-3 on the same selected dates."
+
+[dataframes.robustness_calendar]
+name = "Calendar attrition from excluding flat forecasts"
+path = "robustness_calendar.csv"
+sources = ["cost_baseline"]
+docs = "Counts of common months surviving an all-model forecast-flag filter; illustrates the market-window selection implied by dropping dates."
+
+[dataframes.average_cost_reconciliation]
+name = "Average-cost identity validation"
+path = "average_cost_reconciliation.csv"
+sources = ["cost_summary", "cost_monthly"]
+docs = "Independent mean-cost identity on the same observed calendar."
+
+[charts.extension_turnover_performance]
+name = "Model families, turnover and gross performance"
+path = "turnover_performance.html"
+dataframe = "turnover_performance"
+docs = "Model families, turnover and gross performance"
+
+[charts.extension_net_sharpe_sensitivity]
+name = "Net Sharpe under proportional transaction fees"
+path = "net_sharpe_sensitivity.html"
+dataframe = "cost_summary"
+docs = "Net Sharpe under proportional transaction fees"
+
+[charts.extension_relative_economic_value]
+name = "Incremental net mean vs the simple OLS-3 benchmark"
+path = "relative_economic_value.html"
+dataframe = "benchmark_comparison"
+docs = "Incremental net mean vs the simple OLS-3 benchmark"
+
+[charts.extension_period_decomposition]
+name = "Gross performance change and cost savings"
+path = "period_decomposition.html"
+dataframe = "period_decomposition"
+docs = "Gross performance change and cost savings"
+
+[charts.extension_cumulative_wealth]
+name = "Representative strategy wealth before and after costs"
+path = "cumulative_wealth.html"
+dataframe = "cost_paths"
+docs = "Representative strategy wealth before and after costs"
+
+[charts.extension_flat_signal_performance]
+name = "Trading in flat and informative signal months"
+path = "flat_signal_performance.html"
+dataframe = "flat_signal_performance"
+docs = "Trading in flat and informative signal months"

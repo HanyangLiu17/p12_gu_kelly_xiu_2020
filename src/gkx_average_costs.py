@@ -1,14 +1,13 @@
-"""Estimate average trading costs using the published Table 8 aggregates."""
+"""Independent mean-cost identity for checking the unified monthly engine.
 
-import argparse
-import hashlib
-from html import escape
-from pathlib import Path
+Sally Cheng originally developed the Table 8 average-cost analysis. These
+helpers preserve its return and turnover reconciliation as a numerical check,
+not a separate publication or analysis pipeline. When months match, its
+linear arithmetic-mean identity must equal the monthly engine exactly.
+"""
 
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
 
 COST_GRID = (0, 5, 10, 25, 50)
 PERIODS = {"original": "1987–2016", "update": "2017–2025"}
@@ -20,8 +19,6 @@ MODEL_LABELS = {
     "GLM": "GLM+H",
     "GBRT": "GBRT+H",
 }
-PROJECT = "https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020"
-V1_REF = "f0224ef3da8fc581cb3bc2e322bc1a4413322fd8"
 FIELDS = [
     "model",
     "weighting",
@@ -30,29 +27,21 @@ FIELDS = [
     "months",
     "turnover_months",
 ]
-TABLE_COLUMNS = {
-    "model": "Model",
-    "mean_gross_pct": "Gross %",
-    "total_traded_pct": "Traded %",
-    **{f"net_{bps}_bps_pct": f"Net @ {bps} bps %" for bps in COST_GRID[1:]},
-    "break_even_bps": "Break-even bps",
-    "gross_rank": "Gross rank",
-    "rank_50_bps": "Rank @ 50 bps",
-    "return_months": "Return months",
-    "turnover_months": "Turnover months",
-}
 
 
-def estimate(table, turnover_units):
+def estimate(table, turnover_units, cost_grid=COST_GRID):
     """Apply a proportional charge to each strategy's reported average turnover."""
-    table = table[FIELDS].copy()
+    has_full = "full_turnover_pct" in table.columns
+    table = table[FIELDS + (["full_turnover_pct"] if has_full else [])].copy()
     if table.duplicated(["model", "weighting"]).any():
         raise ValueError("Table 8 contains duplicate model and weighting pairs")
     if not table.weighting.isin(WEIGHTS).all():
         raise ValueError("Expected VW and EW weighting labels")
     if turnover_units not in ("one-way", "buys-plus-sells"):
         raise ValueError("Unknown turnover convention")
-    columns = ["mean_ret_pct", "turnover_pct", "months", "turnover_months"]
+    columns = ["mean_ret_pct", "turnover_pct", "months", "turnover_months"] + (
+        ["full_turnover_pct"] if has_full else []
+    )
     for name in columns:
         table[name] = pd.to_numeric(table[name], errors="raise")
     if not np.isfinite(table[columns]).all().all():
@@ -62,6 +51,7 @@ def estimate(table, turnover_units):
     if (
         table.turnover_pct.lt(0).any()
         or table[["months", "turnover_months"]].le(0).any().any()
+        or table[["months", "turnover_months"]].mod(1).ne(0).any().any()
     ):
         raise ValueError(
             "Expected nonnegative turnover and positive observation counts"
@@ -70,16 +60,28 @@ def estimate(table, turnover_units):
         columns={"mean_ret_pct": "mean_gross_pct", "months": "return_months"}
     )
     table.model = table.model.replace(MODEL_LABELS)
-    table["total_traded_pct"] = table.turnover_pct * (
-        2 if turnover_units == "one-way" else 1
-    )
+    converted = table.turnover_pct * (2 if turnover_units == "one-way" else 1)
+    if has_full:
+        if table.full_turnover_pct.lt(0).any() or not np.allclose(
+            table.full_turnover_pct, converted, rtol=0, atol=1e-8
+        ):
+            raise ValueError(
+                "full_turnover_pct disagrees with the declared turnover convention"
+            )
+        table["total_traded_pct"] = table.full_turnover_pct
+    else:
+        table["total_traded_pct"] = converted
     # Turnover is in percent of capital and returns are in percent per month.
     table["break_even_bps"] = 10_000 * table.mean_gross_pct.div(
         table.total_traded_pct.where(
             table.total_traded_pct.gt(0) & table.mean_gross_pct.ge(0)
         )
     )
-    result = table.merge(pd.DataFrame({"cost_bps": COST_GRID}), how="cross")
+    from gkx_costs import parse_cost_grid
+
+    result = table.merge(
+        pd.DataFrame({"cost_bps": parse_cost_grid(cost_grid)}), how="cross"
+    )
     result["est_cost_drag_pp"] = result.total_traded_pct * result.cost_bps / 10_000
     result["est_mean_net_pct"] = result.mean_gross_pct - result.est_cost_drag_pp
     result["mean_return_rank"] = (
@@ -119,240 +121,3 @@ def comparison_table(scenarios):
     return summary.sort_values(
         ["period", "weighting", "rank_50_bps", "model"], ignore_index=True
     )
-
-
-def write_figure(scenarios, target):
-    from matplotlib import colormaps
-
-    figure = Figure(figsize=(12, 8), layout="constrained")
-    FigureCanvasAgg(figure)
-    axes = figure.subplots(2, 2, sharex=True)
-    models = sorted(scenarios.model.unique())
-    colors = dict(zip(models, colormaps["tab20"].colors, strict=False))
-    for i, (period, years) in enumerate(PERIODS.items()):
-        for j, (weighting, label) in enumerate(WEIGHTS.items()):
-            ax = axes[i, j]
-            sample = scenarios.loc[
-                scenarios.period.eq(period) & scenarios.weighting.eq(weighting)
-            ]
-            for model, series in sample.groupby("model"):
-                ax.plot(
-                    series.cost_bps,
-                    series.est_mean_net_pct,
-                    color=colors[model],
-                    label=model,
-                    marker="o",
-                    markersize=2.5,
-                    linewidth=1.5,
-                )
-            ax.axhline(0, color="0.6", linewidth=0.7, zorder=0)
-            ax.set_xticks(COST_GRID)
-            ax.set_title(f"{years} · {label}")
-            ax.set_ylabel("Estimated net return (% per month)")
-            ax.grid(axis="y", alpha=0.2)
-            if i == 1:
-                ax.set_xlabel("Cost per dollar traded (bps)")
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    figure.legend(handles, labels, loc="outside lower center", ncol=6, frameon=False)
-    figure.suptitle("Average sensitivity to trading costs")
-    figure.savefig(target, dpi=170)
-
-
-def render_report(summary, source_ref, input_digests, units, path):
-    source = f"{PROJECT}/tree/{escape(source_ref, quote=True)}/publication/p12"
-    convention = (
-        "Reported turnover is treated as purchases plus sales."
-        if units == "buys-plus-sells"
-        else "Reported one-way turnover is doubled to obtain purchases plus sales."
-    )
-    turnover_note = (
-        f"<p>The bundled v1 tables use the pre-v2 convention inferred from "
-        f'<a href="{PROJECT}/pull/3">the replication pull request</a>, which lists '
-        "the one-way correction as a v2 change.</p>"
-        if units == "buys-plus-sells" and source_ref == V1_REF
-        else ""
-    )
-    sections = []
-    for period, years in PERIODS.items():
-        for weighting, label in WEIGHTS.items():
-            data = summary.loc[
-                summary.period.eq(period) & summary.weighting.eq(weighting)
-            ]
-            best_gross = data.loc[data.gross_rank.eq(1), "model"].str.cat(sep=", ")
-            best_net = data.loc[data.rank_50_bps.eq(1), "model"].str.cat(sep=", ")
-            positive_zero = int(data.mean_gross_pct.gt(0).sum())
-            positive_fifty = int(data.net_50_bps_pct.gt(0).sum())
-            intro = (
-                f"{positive_fifty} of {len(data)} strategies have positive "
-                f"mean net returns at 50 bps, versus {positive_zero} before costs. "
-                f"{escape(best_gross)} leads before costs, and "
-                f"{escape(best_net)} leads at 50 bps."
-            )
-            display = data[list(TABLE_COLUMNS)].rename(columns=TABLE_COLUMNS)
-            grid = display.to_html(
-                index=False, border=0, float_format="%.3f", na_rep="—"
-            )
-            sections.append(
-                f"<section><h2>{years} · {label}</h2><p>{intro}</p>"
-                f'<div class="scroll">{grid}</div></section>'
-            )
-    all_sections = "\n".join(sections)
-    hashes = "".join(
-        f"<li>{escape(period)}/table_08.csv <code>{digest}</code></li>"
-        for period, digest in input_digests.items()
-    )
-    html = f"""<!doctype html>
-<html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GKX · Average transaction costs</title>
-<style>
-  body{{font:16px/1.55 system-ui,sans-serif;color:#202937;margin:32px auto;
-        max-width:1240px;padding:0 24px}}
-  h1{{line-height:1.15;margin:0 0 16px}} h2{{margin:32px 0 8px}}
-  a{{color:#24577a}} section{{margin-bottom:28px}} .scroll{{overflow-x:auto}}
-  table{{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}}
-  td,th{{padding:6px 9px;text-align:right;border-bottom:1px solid #dce3e9}}
-  th{{background:#eff4f7}} th:first-child,td:first-child{{text-align:left}}
-  figure{{margin:25px 0}} img{{width:100%;height:auto}} code{{overflow-wrap:anywhere}}
-</style>
-<h1>Average transaction costs across GKX portfolios</h1>
-<p>Historical replication and sample update. This report uses
-<a href="{source}">the published Table 8 aggregates</a>.
-{WEIGHTING_NOTE}</p>
-<p>Estimated net return equals mean gross return minus reported monthly traded
-capital multiplied by the proportional cost rate. {convention}
-Break-even is the cost rate that reduces the estimated mean return to zero.
-A dash indicates that the strategy was already unprofitable at zero cost,
-or that no positive turnover was observed.</p>
-{turnover_note}
-<p>Return and turnover averages can cover different months. The deductions
-and rankings are aggregate estimates. Full-feature OLS is absent from Table 8.
-Monthly cost-adjusted Sharpe, drawdown, and wealth paths require monthly inputs.</p>
-<figure><img src="cost_sensitivity.png"
- alt="Estimated average net returns at five trading cost levels in both samples">
- <figcaption>Estimated mean net returns under 0, 5, 10, 25 and 50 bps.</figcaption>
-</figure>
-<p><a href="average_cost_summary.csv">Summary CSV</a> ·
-<a href="average_cost_scenarios.csv">All scenarios CSV</a></p>
-{all_sections}
-<details><summary>Input SHA-256 checksums</summary><ul>{hashes}</ul></details>
-</html>
-"""
-    path.write_text(html, encoding="utf-8")
-
-
-def write_markdown(summary, source_ref, units, path):
-    convention = (
-        "The published turnover column is treated as buys plus sells."
-        if units == "buys-plus-sells"
-        else "The reported one-way turnover is doubled to calculate buys plus sells."
-    )
-    lines = [
-        "# Average transaction cost estimates",
-        "",
-        "This first extension result applies 0, 5, 10, 25, and 50 bps of",
-        "proportional costs to the 12 portfolios in the",
-        f"[published Table 8 aggregates]({PROJECT}/tree/{source_ref}/publication/p12).",
-        "It covers both samples and weighting schemes using existing results.",
-        "",
-        "| Sample | Weighting | Positive gross | Positive at 50 bps | 50 bps leader |",
-        "| --- | --- | ---: | ---: | --- |",
-    ]
-    for period, years in PERIODS.items():
-        for weight, label in WEIGHTS.items():
-            group = summary.loc[
-                summary.period.eq(period) & summary.weighting.eq(weight)
-            ]
-            best = group.loc[group.rank_50_bps.eq(1), "model"].str.cat(sep=", ")
-            net = group.net_50_bps_pct.max()
-            gross_count = int(group.mean_gross_pct.gt(0).sum())
-            net_count = int(group.net_50_bps_pct.gt(0).sum())
-            lines.append(
-                f"| {years} | {label} | {gross_count}/{len(group)} | "
-                f"{net_count}/{len(group)} | {best} ({net:.2f}% per month) |"
-            )
-    lines.extend(
-        [
-            "",
-            "![Average net return across cost scenarios](cost_sensitivity.png)",
-            "",
-            "[Portfolio summary](average_cost_summary.csv) · "
-            "[All cost scenarios](average_cost_scenarios.csv)",
-            "",
-            "Estimated net return is mean gross return less the proportional cost",
-            "rate times mean monthly traded capital. Break-even cost is the rate",
-            "that reduces the estimated mean net return to zero.",
-            convention,
-        ]
-    )
-    if source_ref == V1_REF and units == "buys-plus-sells":
-        lines.extend(
-            [
-                f"[PR #3]({PROJECT}/pull/3) lists one-way turnover as a v2 correction,",
-                "so these v1 estimates use the reported turnover as total trading.",
-            ]
-        )
-    lines.extend(
-        [
-            "",
-            "The gross return and turnover averages can cover different months.",
-            "The CSVs record both month counts. These estimates cover mean returns",
-            "and mean-return rankings. Monthly net Sharpe, drawdown, and wealth",
-            "paths require monthly portfolio returns and turnover.",
-            "",
-            "To regenerate, run from the repository root:",
-            "",
-            "```bash",
-            "python src/gkx_average_costs.py --publication publication/p12 \\",
-            f"  --out _output/average_costs --turnover-units {units} \\",
-            f"  --source-ref {source_ref}",
-            "```",
-            "",
-        ]
-    )
-    path.write_text("\n".join(lines), encoding="utf-8")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--publication", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument(
-        "--turnover-units", choices=("one-way", "buys-plus-sells"), required=True
-    )
-    parser.add_argument(
-        "--source-ref", required=True, help="Commit of the published tables"
-    )
-    args = parser.parse_args()
-    estimates, digests = [], {}
-    for period in PERIODS:
-        path = args.publication / period / "table_08.csv"
-        digests[period] = hashlib.sha256(path.read_bytes()).hexdigest()
-        estimates.append(
-            estimate(pd.read_csv(path), args.turnover_units).assign(period=period)
-        )
-    all_scenarios = pd.concat(estimates, ignore_index=True)
-    summary = comparison_table(all_scenarios)
-    args.out.mkdir(parents=True, exist_ok=True)
-    all_scenarios.to_csv(args.out / "average_cost_scenarios.csv", index=False)
-    summary.to_csv(args.out / "average_cost_summary.csv", index=False)
-    write_figure(all_scenarios, args.out / "cost_sensitivity.png")
-    render_report(
-        summary,
-        args.source_ref,
-        digests,
-        args.turnover_units,
-        args.out / "RESULTS.html",
-    )
-    write_markdown(
-        summary, args.source_ref, args.turnover_units, args.out / "RESULTS.md"
-    )
-    print(
-        f"Generated {len(summary)} portfolio-period rows "
-        f"and {len(all_scenarios)} scenarios"
-    )
-    print(args.out.resolve() / "RESULTS.html")
-
-
-if __name__ == "__main__":
-    main()
