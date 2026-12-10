@@ -36,6 +36,10 @@ out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods
 
 **Status: implemented and staged in `publication/p12/` (`table_costs.csv`, `figure_costs.png`, and report/ChartBook sections for both 1987–2016 and 2017–2025).**
 
+The initial [average trading cost estimates](extension/average_costs/RESULTS.md)
+used the published v1 Table 8 aggregates and can now be refreshed directly on the
+staged v3 `appendix` outputs in `publication/p12/`.
+
 ### Research question
 
 Do more complex machine-learning strategies require more trading, how is
