@@ -22,6 +22,7 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 | `study_costs` / `transaction_costs` | Hanyang and Sally's shared cost calculation using Ivonne's freshly assembled / pinned monthly portfolios | Cost scenarios, turnover, returns, figures and source hashes |
 | `team_study` | Both independent studies and the extension from Ivonne's output | One directory containing `ivonne/`, `jerry/`, `transaction_costs/`, `comparison/`, an index and a ChartBook manifest |
 | `team_collect` | Ivonne's reviewed exhibits, Jerry's exported or final tables, and the pinned cost run | Same directory layout, using existing historical estimates |
+| `team_site` | The collected results and an executable data tour | Joint ChartBook with underlying dataframes, charts and notebook |
 | `team_report` | Same verified inputs as `team_collect` | One LaTeX PDF with the original sample, update, cost extension and an independent Table 1 appendix |
 | `jerry_ridge` (optional) | Jerry’s independent annual panel and validation dates | [Two ridge specifications and paired benchmark scores](extension/jerry_ridge/README.md), in a separate directory |
 | `review_report` | Reviewed historical aggregates and the cost extension | Course LaTeX PDF, with original and update coverage |
@@ -36,7 +37,7 @@ uv run --locked python -m doit
 Open `_output/team-fixture/index.html`. For historical tables already exported from Midway, use the following command. A handoff archive enables checks against Ivonne's publication. An optional `jerry_status=/path/to/gkx-midway-status.json` incorporates a timestamped Midway status snapshot.
 
 ```bash
-uv run --locked python -m doit jerry_tables=/path/to/tables.zip handoff=/path/to/gkx_handoff_final_v3.zip team_output=_output/team-review team_report
+uv run --locked python -m doit jerry_tables=/path/to/tables.zip handoff=/path/to/gkx_handoff_final_v3.zip team_output=_output/team-review team_report team_site
 ```
 
 The historical command also writes `_output/team-report/report.pdf`. LaTeX uses a working TeX Live installation or Tectonic.

@@ -4,6 +4,8 @@ import base64
 import html
 import json
 import re
+import shutil
+from pathlib import Path
 
 from handoff import TABLES
 
@@ -27,7 +29,18 @@ def write_catalogue(root):
         'os_compatibility = ["Windows", "Linux", "macOS"]',
         'requires_chartbook = ">=0.4.0"',
     ]
-    contents = []
+    sections.extend(
+        [
+            "",
+            "[notebooks.data_tour]",
+            'name = "From forecasts to the research exhibits"',
+            'path = "data_tour.ipynb"',
+        ]
+    )
+    shutil.copyfile(
+        Path(__file__).with_name("data_tour.ipynb"), root / "data_tour.ipynb"
+    )
+    contents = ['<p><a href="data_tour.ipynb">Data tour notebook</a></p>']
     data_ids = {}
 
     def register(path, name, source):

@@ -787,3 +787,42 @@ def task_jerry_ridge():
         "actions": [compare_models],
         "verbosity": 2,
     }
+
+
+def task_team_site():
+    """Execute the combined data tour and render the historical ChartBook locally."""
+
+    def render():
+        import nbformat
+        from nbclient import NotebookClient
+
+        team = Path(
+            get_var("team_output", config("OUTPUT_DIR") / "team-review")
+        ).resolve()
+        site = Path(
+            get_var("team_site_dir", config("OUTPUT_DIR") / "team-site")
+        ).resolve()
+        path = team / "data_tour.ipynb"
+        notebook = nbformat.read(path, as_version=4)
+        NotebookClient(
+            notebook,
+            kernel_name="python3",
+            timeout=120,
+            resources={"metadata": {"path": str(team)}},
+        ).execute()
+        nbformat.write(notebook, path)
+        subprocess.run(
+            [
+                "chartbook",
+                "docs",
+                "build",
+                "--strict",
+                "-f",
+                "--project-dir",
+                str(team),
+                str(site),
+            ],
+            check=True,
+        )
+
+    return {"task_dep": ["team_collect"], "actions": [render], "verbosity": 2}
