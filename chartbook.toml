@@ -272,3 +272,15 @@ name = "Forecast coverage and optimizer checks"
 path = "candidates.csv"
 sources = ["Jerry and Ivonne annual model fits"]
 docs = "Comparable forecast errors, candidate availability and reasons for fallback."
+
+[dataframes.comparison_to_paper]
+name = "Six exhibits across both authors and the published paper"
+path = "comparison_to_paper.csv"
+sources = ["GKX published tables", "Jerry, Ivonne and selected stock forecasts"]
+docs = "Aligned published cells, original and selected estimates, and differences in displayed units."
+
+[dataframes.stock_history_benchmark]
+name = "Individual stocks against their historical mean"
+path = "stock_history_benchmark.csv"
+sources = ["Dated stock excess returns and both annual forecasting engines"]
+docs = "Pooled accuracy on the observations with a strictly prior, security-specific historical mean."

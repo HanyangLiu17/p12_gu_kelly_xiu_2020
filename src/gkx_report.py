@@ -191,6 +191,25 @@ TOUR_INPUTS = (
     "table_costs.csv",
     "validation.csv",
 )
+SELECTION_DATAFRAMES = {
+    "model_year_selection": (
+        "model_year_selection.csv",
+        "Source chosen for each model-year",
+    ),
+    "forecast_candidates": (
+        "candidates.csv",
+        "Both candidate fits and their quality checks",
+    ),
+    "comparison_to_paper": (
+        "comparison_to_paper.csv",
+        "Both estimates, selected forecasts and paper references",
+    ),
+    "stock_history_benchmark": (
+        "stock_history_benchmark.csv",
+        "Stock forecasts against prior historical means",
+    ),
+}
+
 COST_TOUR_INPUTS = (
     "cost_baseline.csv",
     "cost_summary.csv",
@@ -1058,7 +1077,8 @@ def _cost_notebook(staging):
                            cost_savings=lambda a:100*a.cost_savings,
                            net_change=lambda a:100*a.net_change
                        ).round(3)
-        """)),
+        """)
+            ),
             markdown(
                 "## Robustness to flat forecast signals\n\n"
                 "Keep all model forecasts as the primary analysis. The fixed subset "
@@ -1068,7 +1088,8 @@ def _cost_notebook(staging):
                 "own selected dates and retain its actual trades. Their results do "
                 "not constitute a new strategy or compare models on a common calendar."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
             status = pd.read_csv(data / "robustness_model_status.csv")
             display(status)
             rob = pd.read_csv(data / "robustness_summary.csv")
@@ -1084,13 +1105,16 @@ def _cost_notebook(staging):
             shown = cond.loc[cond.weighting.eq("VW") & cond.cost_bps.eq(highest), fields].copy()
             shown[["mean_traded_fraction","mean_net","net_premium"]] *= 100
             shown.round(3)
-        """)),
+        """)
+            ),
         ]
     )
     return _execute_tour(notebook, staging, "cost_tour.ipynb")
 
 
-def _catalog_manifest(source, destination, *, extension=False, unified=False, selected=False):
+def _catalog_manifest(
+    source, destination, *, extension=False, unified=False, selected=False
+):
     """Retain a self-contained manifest subset for each site catalog.
 
     The root manifest is the registration source of truth. Generate a
@@ -1113,7 +1137,7 @@ def _catalog_manifest(source, destination, *, extension=False, unified=False, se
             keep = is_extension or key in {"", "project", "scripts"}
         else:
             keep = not is_extension and (not unified or not old_cost)
-        if key in {"dataframes.model_year_selection", "dataframes.forecast_candidates"}:
+        if key.removeprefix("dataframes.") in SELECTION_DATAFRAMES:
             keep = selected and not extension
         if keep:
             result.append(chunk)
@@ -1162,17 +1186,14 @@ def write_site(output, manifest_path, destination):
     chartbook_command = str(chartbook) if chartbook.is_file() else "chartbook"
     destination.mkdir(parents=True, exist_ok=True)
     links = []
-    selected = "selection_policy" in manifest and (output / "model_year_selection.csv").is_file()
-    audit_files = ("model_year_selection.csv","candidates.csv") if selected else ()
-    if (output/"stock_history_benchmark.csv").is_file():
-        shutil.copyfile(output/"stock_history_benchmark.csv",destination/"stock_history_benchmark.csv")
-        links.append('<li><a href="stock_history_benchmark.csv">Stock forecasts against each stock’s historical mean</a></li>')
-    if (output/"comparison_to_paper.csv").is_file():
-        shutil.copyfile(output/"comparison_to_paper.csv",destination/"comparison_to_paper.csv")
-        links.append('<li><a href="comparison_to_paper.csv">Jerry, Ivonne, selected estimates and paper references</a></li>')
-    for filename in audit_files:
+    selected = (
+        "selection_policy" in manifest
+        and (output / "model_year_selection.csv").is_file()
+    )
+    audit_files = dict(SELECTION_DATAFRAMES.values()) if selected else {}
+    for filename, title in audit_files.items():
         shutil.copyfile(output / filename, destination / filename)
-        links.append(f'<li><a href="{filename}">{filename}</a></li>')
+        links.append(f'<li><a href="{filename}">{escape(title)}</a></li>')
     for period in manifest["periods"]:
         with tempfile.TemporaryDirectory(prefix="gkx-chartbook-") as path:
             staging = Path(path) / f"gkx_{period}"
@@ -1183,8 +1204,14 @@ def write_site(output, manifest_path, destination):
                 shutil.copyfile(output / period / file, staging / file)
             for filename in audit_files:
                 records = pd.read_csv(output / filename)
-                info = manifest["periods"][period]
-                records.loc[records.year.between(int(info["first_return"][:4]),int(info["last_return"][:4]))].to_csv(staging/filename,index=False)
+                if "period" in records:
+                    include = records.period.eq(period)
+                else:
+                    info = manifest["periods"][period]
+                    include = records.year.between(
+                        int(info["first_return"][:4]), int(info["last_return"][:4])
+                    )
+                records.loc[include].to_csv(staging / filename, index=False)
             macro_csv = staging / "table_04.csv"
             macro = pd.read_csv(
                 macro_csv, index_col="variable", dtype=str, keep_default_na=False
@@ -1205,7 +1232,10 @@ def write_site(output, manifest_path, destination):
             for chart, (image_path, caption) in charts.items():
                 _chart_html(staging, chart, image_path, caption)
             _catalog_manifest(
-                manifest_path, staging / "chartbook.toml", unified=unified, selected=selected
+                manifest_path,
+                staging / "chartbook.toml",
+                unified=unified,
+                selected=selected,
             )
             (staging / "README.md").write_text(
                 f"# {period.title()} period\n\n{manifest['sample']} "
