@@ -19,9 +19,12 @@ PUBLICATION = Path(__file__).resolve().parents[1] / "publication/p12"
 PIN = PUBLICATION / "transaction_cost_inputs"
 
 
-def test_public_aggregate_pin_matches_the_exact_v3_run():
+def test_public_aggregate_pin_matches_the_reviewed_v4_run():
     baseline, meta = load_cost_baseline(PIN)
     assert meta["source_kind"] == "pinned_aggregate"
+    assert meta["source_ref"] == "e5b1873fe26cdc06226003912b3afcdbb645f784"
+    assert meta["periods"]["original"]["validation"] == {"pass": 910, "outside tolerance": 385}
+    assert meta["periods"]["original"]["r2_oos_pct"]["OLS"] == pytest.approx(-3.3266222459689354)
     assert set(baseline.model) == set(PORTFOLIO_MODELS)
     assert len(baseline) == 11232
     assert baseline.full_turnover.count() == 11208

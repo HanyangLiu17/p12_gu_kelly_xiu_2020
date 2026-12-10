@@ -142,7 +142,7 @@ def audit(handoff, publication, *, publication_ref):
     _require(
         not (handoff / "README_PREVIEW_NOTICE.txt").exists(), "Preview is not final"
     )
-    _require(m.get("binary_mode") == "zero_one", "Expected v3 zero_one encoding")
+    _require(m.get("binary_mode") == "zero_one", "Expected zero_one binary encoding")
     for key in ("sample", "profile", "committed_end_return", "periods"):
         _require(m[key] == public[key], f"Published manifest disagrees: {key}")
     _require(
@@ -174,7 +174,7 @@ def audit(handoff, publication, *, publication_ref):
 
     receipt = {
         "status": "passed",
-        "scope": "Final v3 aggregate integrity and publication reconciliation; not independent stock-level replication",
+        "scope": "Final historical aggregate integrity and publication reconciliation; not independent stock-level replication",
         "publication_ref": str(publication_ref),
         "profile": m["profile"],
         "turnover_units": "one-way",

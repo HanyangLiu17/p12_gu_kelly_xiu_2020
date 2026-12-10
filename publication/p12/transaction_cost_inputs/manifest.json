@@ -8,7 +8,7 @@
       "last_return": "2016-12",
       "forecast_months": 360,
       "r2_oos_pct": {
-        "OLS": -7348.2635961268625,
+        "OLS": -3.3266222459689354,
         "OLS-3": 0.2086325969829938,
         "PLS": 0.3032402365827469,
         "PCR": 0.365975810073349,
@@ -23,8 +23,8 @@
         "NN5": 0.4440018783018806
       },
       "validation": {
-        "pass": 893,
-        "outside tolerance": 402
+        "pass": 910,
+        "outside tolerance": 385
       }
     },
     "update": {
@@ -32,7 +32,7 @@
       "last_return": "2025-12",
       "forecast_months": 108,
       "r2_oos_pct": {
-        "OLS": -1.0111828831281366,
+        "OLS": -0.2347934365412918,
         "OLS-3": 0.0179576204060172,
         "PLS": 0.0400903889861359,
         "PCR": 0.0172506102569802,
@@ -53,7 +53,7 @@
   },
   "committed_end_return": "2025-12",
   "source_kind": "pinned_aggregate",
-  "source_ref": "0256d3f74c2dbc5b945556d3f758e75fdcffe826",
+  "source_ref": "e5b1873fe26cdc06226003912b3afcdbb645f784",
   "fixture": false,
   "models": [
     "OLS-3",
@@ -77,7 +77,7 @@
   "return_units": "decimal monthly excess-return fraction",
   "trading_units": "total purchases plus sales per reference capital dollar",
   "input_sha256": {
-    "run_summary.json": "e9b4775b8735fac46ddf967d936ed53009048d19bfca30b77c0e1fe13cc4e9e0",
+    "run_summary.json": "85eceb8d6780e3f1a8c79f94b98c95b788f859068f9ba0faef41acbb3c48a757",
     "original/portfolio_monthly.csv": "0fe25949aa7e8b80ca1300e3c197941d807d221f4739818a78d843ecd40a7a83",
     "original/turnover_monthly.csv": "52d39b72b6ee158047185d914ed31838b2a624b841872f8f3edd03a1570d94f2",
     "original/forecast_counts.csv": "22ddebd95318d7c545251fa63d80394e3c74bac17d1ad54fc042757a6754fa7e",
@@ -89,15 +89,15 @@
   },
   "snapshot_sha256_lf": {
     "monthly_portfolios.csv": "870733e2dbf33aeb20764e20a93f8b136e0a3a765d1d198fe41feae779aefa99",
-    "handoff_audit.json": "5de30cbeca9d210b110894b2e06c0b1e5f7ae82705d3134407386acb742b6465"
+    "handoff_audit.json": "bb2b9aefa76cc817e380d3e78aaf36824489b1b8e36d54304e1ee2145c01cfba"
   },
   "publication_sha256_lf": {
-    "original/table_01.csv": "f8d27335ab336ed4a723ed8a71079efe66483886ec9d3c192a0b7e8f0ed99dca",
+    "original/table_01.csv": "6d44a5197bb8129b0895d5fa3e19697854dd5c31cb86c23eca2d8489927f6851",
     "original/table_07.csv": "a056bae338f3c676ae99b5c8d342999cd662c17089bbd265008504d9c2f08cce",
     "original/table_08.csv": "99855e5514f0c88fa44f5a39a4bb1d0d8d0dd10098f191ddd0ec00b151f996c1",
     "original/table_costs.csv": "9c3567954dc7929ee964845b4cbdf3c71c4b4620f1cc26bb127212f80ac3d5c2",
-    "original/validation.csv": "c7a5ca8fa7fbd9fbeff81b57a8d9608147a2ba7a9c168fa3bfe58b124d0cc0fb",
-    "update/table_01.csv": "480939c8d944251a83392b6cc4693c9fa1eeaf1016e1ba3ba3df19ddb3a28412",
+    "original/validation.csv": "4ae021a9b2c3596d534b8820af3e2e483e65e0a76dc78a112234ee4299ff1acf",
+    "update/table_01.csv": "b5122affd68ad28f698c3a06a15487d1f892e1026dc6c9da3d67fed87bbffa25",
     "update/table_07.csv": "4ec98b40c3bedefa93ef11fbebbc50cba0d759f0357f4fe36a3d47fc64df7ae1",
     "update/table_08.csv": "98db95c00d73df761b43175ec94386cfdebfb3ef12440b62e5ec3ac9e0c95493",
     "update/table_costs.csv": "82e0b86d58bc30c15cfa852cecdaa311118f6d74c7e8979fe2c73587ba347613",

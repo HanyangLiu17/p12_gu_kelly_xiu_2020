@@ -357,7 +357,7 @@ def _period_inputs(
         for field in FORECAST_FIELDS:
             monthly[field] = np.nan  # Only a smoke fixture may lack forecast counts.
     monthly.insert(0, "period", period)
-    # Prefer the explicit, verified two-way series in the v3 handoff. Older
+    # Prefer the explicit, verified two-way series in the final handoff. Older
     # schemas still require an explicit convention for their single column.
     monthly["traded_fraction"] = (
         monthly.full_turnover if has_full else multiplier * monthly.reported_turnover
@@ -514,7 +514,7 @@ def baseline_from_run(directory, *, source_ref, fixture=False):
 
     A smoke-test run may lack forecast counts, in which case they are missing
     rather than imputed. Historical runs must supply the counts and explicit
-    full-turnover columns. The source manifest, not a fixed v3 date, sets the
+    full-turnover columns. The source manifest, not a fixed release date, sets the
     original and update windows.
     """
     if (Path(directory) / "README_PREVIEW_NOTICE.txt").is_file():
@@ -710,9 +710,15 @@ def load_cost_baseline(directory, *, publication=None):
     ):
         raise ValueError("Aggregate pin audit provenance disagrees")
     summary = json.loads((publication / "run_summary.json").read_text(encoding="utf-8"))
-    for key in ("sample", "profile", "periods", "committed_end_return"):
+    for key in ("sample", "profile", "committed_end_return"):
         if summary[key] != metadata[key]:
             raise ValueError(f"Publication run summary disagrees: {key}")
+    # PR 8 revises full OLS, which is absent from the 12 cost portfolios.
+    # Accept only explicitly pinned exhibit versions; keep v3 handoff hashes intact.
+    publications = [metadata, *metadata.get("compatible_publications", [])]
+    version = next((v for v in publications if v["periods"] == summary["periods"]), None)
+    if version is None:
+        raise ValueError("Publication run summary disagrees: periods")
     frame = pd.read_csv(
         directory / BASELINE_FILE,
         float_precision="round_trip",
@@ -727,7 +733,7 @@ def load_cost_baseline(directory, *, publication=None):
             "table_costs.csv",
             "validation.csv",
         ):
-            expected = metadata["publication_sha256_lf"][f"{period}/{name}"]
+            expected = version["publication_sha256_lf"][f"{period}/{name}"]
             if _canonical_hash(publication / period / name) != expected:
                 raise ValueError(f"{period}: published {name} digest disagrees")
         table8 = publication / period / "table_08.csv"

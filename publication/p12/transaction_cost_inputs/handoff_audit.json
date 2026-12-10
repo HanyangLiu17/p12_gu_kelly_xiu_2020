@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "scope": "Final v3 aggregate integrity and publication reconciliation; not independent stock-level replication",
-  "publication_ref": "0256d3f74c2dbc5b945556d3f758e75fdcffe826",
+  "scope": "Final historical aggregate integrity and publication reconciliation; not independent stock-level replication",
+  "publication_ref": "e5b1873fe26cdc06226003912b3afcdbb645f784",
   "profile": "appendix",
   "turnover_units": "one-way",
   "full_turnover_rule": "full_turnover = 2 * turnover; use reported full_turnover for cost",
   "input_sha256": {
-    "run_summary.json": "e9b4775b8735fac46ddf967d936ed53009048d19bfca30b77c0e1fe13cc4e9e0",
+    "run_summary.json": "85eceb8d6780e3f1a8c79f94b98c95b788f859068f9ba0faef41acbb3c48a757",
     "original/portfolio_monthly.csv": "0fe25949aa7e8b80ca1300e3c197941d807d221f4739818a78d843ecd40a7a83",
     "original/turnover_monthly.csv": "52d39b72b6ee158047185d914ed31838b2a624b841872f8f3edd03a1570d94f2",
     "original/forecast_counts.csv": "22ddebd95318d7c545251fa63d80394e3c74bac17d1ad54fc042757a6754fa7e",
@@ -19,7 +19,7 @@
   "forecast_inputs": {
     "prepared_sha256": "6b0f4535b04a8772b370be12a34f6d0c6067afb4c2cb559be7846c40cc048550",
     "panel_revision": "1d62c0520dab4728efe2ef3e3b5e5d43574e86378421ae00f8735168878e5a15",
-    "model_sha256": "f4d3e1f01a3f162608bb055639b97295c288140bd27b04b1c47e8f333084ee5d",
+    "model_sha256": "2c55a2f19dd6864ea82c4707358f6e9721462b656733695cb6267e6a7cb9625e",
     "cuda_splines_sha256": "01623313406262c1328c9e38557a26c07ed1edf608632215fca10983f529b4ab",
     "training_sha256": "e9c5ab15f6ef52ca19c5619789dde30c81215c340a6cbde30f14e58858ab6c8b",
     "uv_lock_sha256": "4306ee37a30ef48f878c028cd56694e86cf50298d1aa936e9528274e2c70a679",
@@ -66,12 +66,12 @@
       "table8_sha256": "99855e5514f0c88fa44f5a39a4bb1d0d8d0dd10098f191ddd0ec00b151f996c1",
       "published_table8_sha256": "99855e5514f0c88fa44f5a39a4bb1d0d8d0dd10098f191ddd0ec00b151f996c1",
       "replication_validation": {
-        "pass": 893,
-        "outside tolerance": 402
+        "pass": 910,
+        "outside tolerance": 385
       },
-      "full_ols_r2_pct": -7348.2635961268625,
+      "full_ols_r2_pct": -3.3266222459689354,
       "r2_oos_pct": {
-        "OLS": -7348.2635961268625,
+        "OLS": -3.3266222459689354,
         "OLS-3": 0.2086325969829938,
         "PLS": 0.3032402365827469,
         "PCR": 0.365975810073349,
@@ -126,9 +126,9 @@
       "replication_validation": {
         "pass": 9
       },
-      "full_ols_r2_pct": -1.0111828831281366,
+      "full_ols_r2_pct": -0.2347934365412918,
       "r2_oos_pct": {
-        "OLS": -1.0111828831281366,
+        "OLS": -0.2347934365412918,
         "OLS-3": 0.0179576204060172,
         "PLS": 0.0400903889861359,
         "PCR": 0.0172506102569802,
@@ -150,7 +150,7 @@
     "The original first month has no prior turnover; matched cost statistics start February 1987. Values with flat forecasts use upstream deterministic tie-breaking, not economically informative ranking.",
     "Replication validation against the paper is separate: passing internal checks does not mean all published cells were reproduced within tolerance."
   ],
-  "archive_sha256": "7579243e8b4ddb99daa3acfef8b245e331337a705b7cc777f263e946c9fdc267",
+  "archive_sha256": "c5dd6a92874931c9ed2112abc7bc54ccba4b58c2681889fe5d4c194eb20bc69b",
   "pinned_code_sha256": {
     "src/gkx_prepare.py": "92e15a18bb7fd6a10be55352be56a214a0d6174ccdddb92a5df1e8f2831679a7",
     "src/gkx_panel.py": "524e95538057c744d5c9f29d15a363b0f69787e6e4e02dda1c3e6d1a157e80cc",
@@ -158,10 +158,10 @@
     "src/gkx_accounting_features.py": "5412cdca44d0e85be831fe0f199af1c3c17f25077e6bc9845471f0fdf32037b9",
     "src/gkx_inputs.py": "df7e1986ab7f6dbd7ce0c85ba15cccde86c664dd9494246b89ba4034c503a822",
     "src/gkx_study.py": "50b73c588d5cfeec3d76ecf26a22ad99cbe87a5e3b944faded2d9460d5ae0351",
-    "src/gkx_models.py": "f4d3e1f01a3f162608bb055639b97295c288140bd27b04b1c47e8f333084ee5d",
+    "src/gkx_models.py": "2c55a2f19dd6864ea82c4707358f6e9721462b656733695cb6267e6a7cb9625e",
     "src/gkx_cuda_splines.py": "01623313406262c1328c9e38557a26c07ed1edf608632215fca10983f529b4ab",
     "src/gkx_training.py": "e9c5ab15f6ef52ca19c5619789dde30c81215c340a6cbde30f14e58858ab6c8b",
     "uv.lock": "4306ee37a30ef48f878c028cd56694e86cf50298d1aa936e9528274e2c70a679"
   },
-  "source_reference": "https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/commit/0256d3f74c2dbc5b945556d3f758e75fdcffe826"
+  "source_reference": "https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/commit/e5b1873fe26cdc06226003912b3afcdbb645f784"
 }
