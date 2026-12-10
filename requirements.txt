@@ -50,3 +50,6 @@ wrds>=3.2.0
 jaydebeapi
 
 
+
+# Additional runtime packages for the independent Jerry worker.
+-r scripts/team/jerry-requirements.txt

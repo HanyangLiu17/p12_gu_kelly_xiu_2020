@@ -57,3 +57,15 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
+
+[tool.gkx.midway_console]
+host = "midway3.rcc.uchicago.edu"
+user = "jerryfeng"
+wrds_user = "jiaruifeng"
+account = "finm32800"
+base = "/project/finm32800/{user}/p12-gkx"
+run = "{base}/latest-run"
+remote_data = "{base}/_data"
+campaigns_dir = "{base}/gkx-console/campaigns"
+remote_python = "/home/{user}/envs/gkx-p12/bin/python"
+http_port = 8766

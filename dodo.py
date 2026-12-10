@@ -290,3 +290,120 @@ def task_verify_replication():
         "task_dep": ["study"],
         "verbosity": 2,
     }
+
+
+# Each engine runs in a separate process so its settings and serialized model names resolve independently.
+JERRY = ROOT / "replications" / "jerry"
+TEAM = ROOT / "scripts" / "team"
+TEAM_OUT = Path(
+    get_var("team_output", config("OUTPUT_DIR") / ("team-" + MODE))
+).resolve()
+JERRY_WORK = Path(
+    get_var("jerry_work", config("OUTPUT_DIR") / "jerry-fixture-run")
+).resolve()
+JERRY_RUN = get_var("jerry_run")
+JERRY_REPAIR = get_var("jerry_repair")
+JERRY_FINAL = Path(
+    get_var("jerry_final", config("OUTPUT_DIR") / "jerry-final")
+).resolve()
+JERRY_TABLES = get_var("jerry_tables")
+IVONNE_RESULTS = Path(get_var("ivonne_results", ROOT / "publication/p12")).resolve()
+
+
+def task_jerry_tests():
+    """Run Jerry's research and Midway scheduler tests with his own import paths."""
+    import subprocess
+
+    def run_tests():
+        subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=JERRY, check=True)
+
+    return {"actions": [run_tests], "verbosity": 2}
+
+
+def task_jerry_study():
+    """Fit the Jerry fixture or render verified original and update campaign results."""
+    if MODE == "fixture":
+        action = [
+            sys.executable,
+            str(JERRY / "src/run_gkx.py"),
+            "run",
+            "--data",
+            "debug",
+            "--root",
+            str(JERRY_WORK),
+        ]
+    elif JERRY_RUN and JERRY_REPAIR:
+        action = [
+            sys.executable,
+            str(TEAM / "finalize_jerry.py"),
+            JERRY_RUN,
+            JERRY_REPAIR,
+            str(JERRY_FINAL),
+        ]
+    else:
+        return {"actions": [(require_jerry_inputs,)], "verbosity": 2}
+    # The scientific runners reuse their signed inputs and checkpoints.
+    return {"actions": [action], "verbosity": 2}
+
+
+def require_jerry_inputs():
+    raise ValueError(
+        "Set jerry_run=... and jerry_repair=... to assemble the reviewed Midway campaign. See replications/jerry/README.md for submission and replay."
+    )
+
+
+def task_team_study():
+    """Run both independent studies and collect their separate exhibits under team_output."""
+    source = (
+        JERRY_WORK / "_output/debug/midway/exhibits"
+        if MODE == "fixture"
+        else JERRY_FINAL
+    )
+    return {
+        "task_dep": ["study", "jerry_study"],
+        "actions": [
+            [
+                sys.executable,
+                str(TEAM / "collect.py"),
+                "--ivonne",
+                str(OUTPUT),
+                "--jerry",
+                str(source),
+                "--output",
+                str(TEAM_OUT),
+            ]
+        ],
+        "verbosity": 2,
+    }
+
+
+def task_team_collect():
+    """Collect the staged historical results and a Jerry tables.zip without retraining."""
+
+    def collect_review():
+        if not JERRY_TABLES:
+            raise ValueError(
+                "Supply jerry_tables=/path/to/tables.zip or a final Jerry result directory"
+            )
+        import subprocess
+
+        args = [
+            sys.executable,
+            str(TEAM / "collect.py"),
+            "--ivonne",
+            str(IVONNE_RESULTS),
+            "--jerry",
+            JERRY_TABLES,
+            "--output",
+            str(
+                Path(
+                    get_var("team_output", config("OUTPUT_DIR") / "team-review")
+                ).resolve()
+            ),
+        ]
+        for flag, name in [("--handoff", "handoff"), ("--status", "jerry_status")]:
+            if get_var(name):
+                args.extend([flag, get_var(name)])
+        subprocess.run(args, check=True)
+
+    return {"actions": [collect_review], "verbosity": 2}

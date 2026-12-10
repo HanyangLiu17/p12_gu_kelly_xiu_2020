@@ -1,0 +1,3 @@
+# Added to the locked course environment only for Jerry's PDF and live WRDS reader.
+pypdf==6.1.3
+psycopg[binary]==3.2.12

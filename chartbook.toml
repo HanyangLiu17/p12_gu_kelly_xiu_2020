@@ -8,6 +8,8 @@ requires_chartbook = ">=0.4.0"
 
 [scripts]
 build = "doit"
+team_study = "doit team_study"
+team_collect = "doit team_collect"
 
 [notebooks.data_tour]
 name = "Cleaned data and forecasts"

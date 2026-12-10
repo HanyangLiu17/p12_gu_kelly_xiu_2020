@@ -13,6 +13,30 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 | Henry Liu | [HanyangLiu17](https://github.com/HanyangLiu17) |
 | Jiarui Feng | [JiaruiFeng2004](https://github.com/JiaruiFeng2004) |
 
+## Run and compare both replications
+
+Ivonne's implementation uses `src/gkx_*.py`. Jerry's lives under `replications/jerry/`. The root `dodo.py` orchestrates them in separate Python processes. Each publishes its own tables. The collector creates `ivonne/`, `jerry/` and `comparison/` under the selected destination. Open the generated `index.html` to browse the tables, or use the accompanying `chartbook.toml` to build a combined catalog. Directory layout, Midway commands and recovery criteria are described in [Jerry's operating guide](replications/jerry/README.md).
+
+```bash
+uv sync --locked --python 3.12
+uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit team_study
+```
+
+This runs two offline fixtures in `_output/team-fixture`. Their generated dates and securities differ. For the actual historical aggregates and an existing Jerry interim export, run the following from the root. `handoff` and `jerry_status` are optional. `team_output` is a dedicated result directory.
+
+```bash
+uv run --locked python -m doit jerry_tables=/path/to/tables.zip handoff=/path/to/gkx_handoff_final_v3.zip team_output=_output/team-review team_collect
+```
+
+For full independent historical computation, produce the signed Jerry campaign using its launcher and repair jobs; the original and update periods are rendered from its checked models. Ivonne's `study` uses her own prepared panel. The combined PyDoit entry point accepts both, retains the original period stocks and update stocks for each implementation, and gathers the tables after both have finished. Execute this heavy step on a compute node or workstation. The `appendix` profile and `GKX_NN_MACRO_SCALE=0` identify Ivonne's v3 run.
+
+```bash
+export GKX_NN_MACRO_SCALE=0
+uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit mode=historical profile=appendix end=2025-12 prepared=/path/to/ivonne-prepared output=/path/to/ivonne-run jerry_run=/path/to/latest-run jerry_repair=/path/to/gkx-repair-v1 jerry_final=/path/to/gkx-repair-v1/final team_output=_output/team-historical team_study
+```
+
+The root `uv.lock` is part of Ivonne's historical checkpoint fingerprint. The small Jerry overlay adds PDF and WRDS drivers while preserving that fingerprint. The default ChartBook continues to consume Ivonne's tables. Jerry's catalog uses the names and score conventions of his implementation. The cross-check retains both observation counts, flags nonconverged fits, and only computes Table 1 differences on complete matching calendars. The two implementations can select different stock-months within those calendars.
+
 ## Research question
 
 Can machine learning improve out-of-sample stock return prediction by capturing

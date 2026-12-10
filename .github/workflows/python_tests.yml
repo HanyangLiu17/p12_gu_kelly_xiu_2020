@@ -21,3 +21,5 @@ jobs:
         run: uv sync --locked --python 3.12
       - name: Test the offline research workflow
         run: uv run --locked python -m doit
+      - name: Exercise both independent replications and their result collector
+        run: uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit jerry_tests team_study
