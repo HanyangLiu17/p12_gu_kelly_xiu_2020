@@ -214,7 +214,7 @@ def coverage_exhibits(coverage, outdir, label):
     plt.close(fig)
 
 
-def write_macro_importance_chart(csv_path, image_path):
+def write_macro_importance_chart(csv_path, image_path, label=None):
     """Draw the grouped bar chart for Table 4 from exported percentage shares."""
     shares = pd.read_csv(csv_path, index_col="variable").reindex(MACRO_PREDICTORS)
     models = [name for name in MODELS[2:] if name in shares]
@@ -246,7 +246,10 @@ def write_macro_importance_chart(csv_path, image_path):
             )
         ax.set_xticks(positions, [name.removeprefix("macro_") for name in shares.index])
         ax.set_ylabel("Importance share (%)")
-        ax.set_title("Table 4. Macro predictor importance shares", loc="left")
+        title = "Table 4. Macro predictor importance shares"
+        if label:
+            title = f"{title} | {label}"
+        ax.set_title(title, loc="left")
         ax.set_axisbelow(True)
         ax.grid(axis="y", alpha=0.3)
         ax.axhline(0, color="#424242", linewidth=0.8)
@@ -254,6 +257,8 @@ def write_macro_importance_chart(csv_path, image_path):
         finite = values[np.isfinite(values)]
         if finite.size:
             lo = min(0.0, float(finite.min()) / 100.0)
+            if lo > -0.002:
+                lo = 0.0
             hi = max(0.05, float(finite.max()) / 100.0)
             pad = max(0.02, 0.08 * (hi - lo))
             ax.set_ylim(lo - (pad if lo < 0 else 0.0), hi + pad)
@@ -287,7 +292,7 @@ def importance_exhibits(observations, outdir, label):
     chars, macro = results["characteristic"], results["macro"]
     macro_path = outdir / "table_04.csv"
     macro.reindex(MACRO_PREDICTORS).to_csv(macro_path)
-    write_macro_importance_chart(macro_path, outdir / "table_04_chart.png")
+    write_macro_importance_chart(macro_path, outdir / "table_04_chart.png", label=label)
     chars.to_csv(outdir / "figure_04_data.csv")
 
     paper_models = ("PLS", "PCR", "ENet", "GLM", "RF", "GBRT", "NN2", "NN3")
@@ -317,7 +322,9 @@ def importance_exhibits(observations, outdir, label):
     plt.close(fig)
 
     yearly = observations.loc[observations.kind.eq("characteristic")].copy()
-    yearly["rank"] = yearly.groupby(["year", "model"]).importance.rank(ascending=False)
+    yearly["rank"] = yearly.groupby(["year", "model"]).importance.rank(
+        ascending=False, method="max"
+    )
     ranks = yearly.groupby(["variable", "model"])["rank"].mean().unstack("model")
     ranks = ranks.reindex(columns=chars.columns)
     order = ranks.sum(axis=1).sort_values(kind="stable").index
@@ -335,7 +342,8 @@ def importance_exhibits(observations, outdir, label):
     )
     ax.set_yticks(range(len(ranks)), ranks.index, fontsize=6)
     ax.set_title(f"Figure 5. Characteristic importance rank | {label}")
-    fig.colorbar(colors, ax=ax, label="Average annual rank (1 = highest)")
+    colorbar = fig.colorbar(colors, ax=ax, label="Average annual rank (1 = highest)")
+    colorbar.ax.invert_yaxis()
     fig.savefig(outdir / "figure_05.png", dpi=165)
     plt.close(fig)
 

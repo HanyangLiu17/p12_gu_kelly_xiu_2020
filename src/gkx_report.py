@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -32,7 +33,7 @@ TABLES = {
     "table_04": (
         "Table 4. Macro predictor importance",
         "Each column reports shares of the combined macro ablation effect in percent. "
-        "The grouped bars show the same shares as fractions.",
+        "The grouped bars show the same shares in percent.",
     ),
     "table_05": (
         "Table 5. Bottom-up portfolio forecast accuracy",
@@ -461,7 +462,11 @@ def write_report(output):
         )
         if grid_note := _component_grid_text(output):
             body.insert(-1, _latex(grid_note))
-        body.insert(-1, _latex(_nn_ensemble_text(output)))
+        if (
+            manifest["profile"] == "course"
+            or (output / "nn_ensemble_sensitivity.csv").is_file()
+        ):
+            body.insert(-1, _latex(_nn_ensemble_text(output)))
     for period, info in periods.items():
         folder = output / period
         body += [
@@ -511,7 +516,9 @@ def write_report(output):
             body.append(latex)
             if key == "table_04":
                 write_macro_importance_chart(
-                    folder / "table_04.csv", folder / "table_04_chart.png"
+                    folder / "table_04.csv",
+                    folder / "table_04_chart.png",
+                    label=f"{manifest['sample']} - {period}",
                 )
                 body += [
                     r"\begin{center}",
@@ -584,6 +591,10 @@ def _notebook(staging, manifest, period):
         "course": (
             "Annual fits use the full training and validation panels and "
             "the reduced course hyperparameter grid."
+        ),
+        "appendix": (
+            "Annual fits use the full training and validation panels and "
+            "the GKX Table A.5 appendix hyperparameter grid with 10-seed neural ensembles."
         ),
     }
     notebook = nbformat.v4.new_notebook(
@@ -827,7 +838,9 @@ def write_site(output, manifest_path, destination):
             )
             macro.reindex(MACRO_PREDICTORS).to_csv(macro_csv)
             macro_image = staging / "table_04_chart.png"
-            write_macro_importance_chart(macro_csv, macro_image)
+            write_macro_importance_chart(
+                macro_csv, macro_image, label=f"{manifest['sample']} - {period}"
+            )
             charts = {
                 **{
                     chart: (output / period / f"{chart}.png", caption)
@@ -861,6 +874,7 @@ def write_site(output, manifest_path, destination):
                     "--force-write",
                     str(destination / period),
                 ],
+                env={**os.environ, "CHARTBOOK_TRUST": "all"},
                 check=True,
             )
             with ZipFile(
