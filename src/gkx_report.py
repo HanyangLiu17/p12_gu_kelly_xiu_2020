@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ import nbformat
 import pandas as pd
 from nbclient import NotebookClient
 
+from gkx_cost_report import CHARTS as COST_CHARTS
 from gkx_diagnostics import MACRO_MODEL_LABELS, write_macro_importance_chart
 from gkx_exhibits import MODEL_ORDER, _expected_portfolios
 from gkx_panel import MACRO_PREDICTORS
@@ -184,6 +186,28 @@ TOUR_INPUTS = (
     "table_costs.csv",
     "validation.csv",
 )
+COST_TOUR_INPUTS = (
+    "cost_baseline.csv",
+    "cost_summary.csv",
+    "benchmark_comparison.csv",
+    "period_decomposition.csv",
+    "flat_signal_diagnostic.csv",
+    "average_cost_reconciliation.csv",
+    "run_summary.json",
+)
+COST_DATAFRAMES = (
+    "cost_baseline",
+    "cost_monthly",
+    "cost_summary",
+    "cost_paths",
+    "turnover_performance",
+    "turnover_return_association",
+    "benchmark_comparison",
+    "period_decomposition",
+    "flat_signal_diagnostic",
+    "flat_signal_performance",
+    "average_cost_reconciliation",
+)
 
 
 def _latex(text):
@@ -207,9 +231,9 @@ def _latex(text):
 def _table_for_report(key, frame):
     if key == "table_01":
         piv = frame.pivot(index="universe", columns="model", values="r2_oos_pct")
-        row_order = [u for u in ("all", "top_1000", "bottom_1000") if u in piv.index] + [
-            u for u in piv.index if u not in {"all", "top_1000", "bottom_1000"}
-        ]
+        row_order = [
+            u for u in ("all", "top_1000", "bottom_1000") if u in piv.index
+        ] + [u for u in piv.index if u not in {"all", "top_1000", "bottom_1000"}]
         col_order = [m for m in MODEL_ORDER if m in piv.columns] + [
             m for m in piv.columns if m not in MODEL_ORDER
         ]
@@ -258,7 +282,9 @@ def _table_for_report(key, frame):
         )
     elif key == "table_costs":
         levels = sorted(frame["cost_bps"].dropna().unique())
-        shown = 10.0 if 10.0 in levels else (levels[1] if len(levels) > 1 else levels[0])
+        shown = (
+            10.0 if 10.0 in levels else (levels[1] if len(levels) > 1 else levels[0])
+        )
         frame = frame.loc[
             frame["cost_bps"].eq(shown),
             [
@@ -394,6 +420,8 @@ def write_report(output):
     manifest = json.loads((output / "run_summary.json").read_text())
     sample = manifest["sample"]
     periods = manifest["periods"]
+    extension = output / "transaction_costs" / "extension_section.tex"
+    unified = extension.is_file()
     body = [
         r"\documentclass[letterpaper]{article}",
         r"\usepackage[margin=0.85in]{geometry}",
@@ -470,8 +498,8 @@ def write_report(output):
             _latex(
                 f"{profile_detail} Feature preprocessing uses {binary_note}. "
                 "Table 8 reports simple peak-to-trough wealth drawdown and both one-way "
-                "and full two-way turnover; the transaction-cost extension deducts "
-                "0 to 50 bps per dollar of full two-way turnover."
+                "and full two-way turnover. The extension specifies a separate cost "
+                "grid applied per traded dollar."
             ),
         )
         if grid_note := _component_grid_text(output):
@@ -493,6 +521,8 @@ def write_report(output):
             r"\medskip",
         ]
         for table_index, (key, (title, caption)) in enumerate(TABLES.items()):
+            if unified and key == "table_costs":
+                continue
             raw = pd.read_csv(folder / f"{key}.csv")
             if key == "validation" and len(raw) > 40:
                 raw["exhibit"] = raw.check.str.split(" / ", n=1).str[0]
@@ -545,6 +575,8 @@ def write_report(output):
                 ]
             body.append(r"\end{landscape}")
         for key, caption in FIGURES.items():
+            if unified and key == "figure_costs":
+                continue
             if key == "figure_coverage":
                 observed = pd.read_csv(folder / "coverage_yearly.csv")
                 by_year = observed.groupby(["year", "frequency"])[
@@ -566,6 +598,8 @@ def write_report(output):
                 r"\par\smallskip\small " + _latex(caption),
                 r"\end{figure}",
             ]
+    if unified:
+        body += [r"\clearpage", r"\input{transaction_costs/extension_section.tex}"]
     body.append(r"\end{document}")
     report = output / "report.tex"
     report.write_text("\n\n".join(body) + "\n")
@@ -594,7 +628,7 @@ def matching_summary(checks):
     )
 
 
-def _notebook(staging, manifest, period):
+def _notebook(staging, manifest, period, *, unified=False):
     """Build and execute the period's walkthrough from the catalog's aggregate data."""
     info = manifest["periods"][period]
     markdown = nbformat.v4.new_markdown_cell
@@ -629,7 +663,7 @@ def _notebook(staging, manifest, period):
             markdown(
                 "## Set up the walkthrough\n\n"
                 "Extract the notebook bundle and run it with the project's Python "
-                "environment. The five CSV files contain aggregate pipeline outputs "
+                "environment. The CSV files contain aggregate pipeline outputs "
                 "for this period. The data directory can also point to the period "
                 "folder under a local pipeline output."
             ),
@@ -657,9 +691,7 @@ def _notebook(staging, manifest, period):
                 "The file has one row per formation year and characteristic. "
                 "Sum observed and possible feature cells before taking their ratio."
             ),
-            code(
-                dedent(
-                    """\
+            code(dedent("""\
                 coverage = pd.read_csv(data_dir / 'coverage_yearly.csv')
                 assert not coverage.duplicated(['year', 'characteristic']).any()
                 assert coverage['observed'].between(0, coverage['stock_months']).all()
@@ -670,21 +702,15 @@ def _notebook(staging, manifest, period):
                     coverage_counts['stock_months']
                 ).unstack('frequency')
                 coverage_pct.tail().round(1)
-                """
-                )
-            ),
-            code(
-                dedent(
-                    """\
+                """)),
+            code(dedent("""\
                 fig, ax = plt.subplots(figsize=(8, 3))
                 coverage_pct.plot(ax=ax, grid=True)
                 ax.set(title='Coverage before imputation', xlabel='Formation year',
                        ylabel='Observed feature cells (%)', ylim=(0, 105))
                 fig.tight_layout()
                 show_figure(fig)
-                """
-                )
-            ),
+                """)),
             markdown(
                 "## Compare out-of-sample forecasts\n\n"
                 "Models fit on earlier periods and are tested on later returns. "
@@ -694,9 +720,7 @@ def _notebook(staging, manifest, period):
                 "model's squared error exceeds that of forecasting zero. "
                 "Large and small refer to the highest and lowest market caps at formation."
             ),
-            code(
-                dedent(
-                    """\
+            code(dedent("""\
                 scores = pd.read_csv(data_dir / 'table_01.csv')
                 pooled = scores.loc[scores['universe'].eq('all')].set_index('model')
                 scores_by_size = scores.pivot(
@@ -706,12 +730,8 @@ def _notebook(staging, manifest, period):
                     scores_by_size['all'] - pooled.at['OLS-3', 'r2_oos_pct']
                 )
                 scores_by_size.round(3)
-                """
-                )
-            ),
-            code(
-                dedent(
-                    """\
+                """)),
+            code(dedent("""\
                 fig, ax = plt.subplots(figsize=(8, 4))
                 forecast_gap = scores_by_size['All minus OLS-3 (pp)'].sort_values()
                 forecast_gap.plot.barh(ax=ax, color='#37649b')
@@ -723,9 +743,7 @@ def _notebook(staging, manifest, period):
                 ax.grid(axis='x', alpha=0.3)
                 fig.tight_layout()
                 show_figure(fig)
-                """
-                )
-            ),
+                """)),
             markdown(
                 "## Trace stock forecasts into portfolios\n\n"
                 "Table 5 aggregates stock forecasts using portfolio weights and "
@@ -737,9 +755,7 @@ def _notebook(staging, manifest, period):
                 "Months with incomplete turnover coverage reduce the denominator "
                 "for the turnover estimate."
             ),
-            code(
-                dedent(
-                    """\
+            code(dedent("""\
                 portfolios = pd.read_csv(data_dir / 'table_05.csv')
                 references = ['S&P 500', 'SMB', 'HML', 'RMW', 'CMA', 'UMD']
                 portfolios.loc[
@@ -747,21 +763,15 @@ def _notebook(staging, manifest, period):
                     ['portfolio', 'prior_mean_r2_pct', 'r2_oos_pct', 'months',
                      'reference_correlation'],
                 ].round(3)
-                """
-                )
-            ),
-            code(
-                dedent(
-                    """\
+                """)),
+            code(dedent("""\
                 risk = pd.read_csv(data_dir / 'table_08.csv')
                 risk.loc[
                     risk['model'].isin(['OLS-3', 'RF', 'GBRT', 'NN3']) & risk['weighting'].eq('VW'),
                     ['model', 'mean_ret_pct', 'max_drawdown_pct', 'turnover_pct',
                      'full_turnover_pct', 'months', 'turnover_months'],
                 ].round(2)
-                """
-                )
-            ),
+                """)),
             markdown(
                 "## Transaction-cost extension\n\n"
                 "Each long-short strategy incurs proportional fees against full two-way "
@@ -769,18 +779,14 @@ def _notebook(staging, manifest, period):
                 "- c \\cdot \\text{FullTurnover}_t$). Below are the 10 bps value-weighted "
                 "results and break-even costs."
             ),
-            code(
-                dedent(
-                    """\
+            code(dedent("""\
                 costs = pd.read_csv(data_dir / 'table_costs.csv')
                 costs.loc[
                     costs['weighting'].eq('VW') & costs['cost_bps'].eq(10.0),
                     ['model', 'full_turnover_pct', 'gross_mean_pct', 'net_mean_pct',
                      'gross_sharpe', 'net_sharpe', 'break_even_bps', 'sharpe_rank'],
                 ].sort_values('sharpe_rank').round(2)
-                """
-                )
-            ),
+                """)),
             markdown(
                 "## Read the validation checks\n\n"
                 "Each row compares an observed result with a reference using the "
@@ -789,9 +795,7 @@ def _notebook(staging, manifest, period):
                 "original historical period. Read the model comparison together "
                 "with the profile and any failed or missing checks."
             ),
-            code(
-                dedent(
-                    """\
+            code(dedent("""\
                 validation = pd.read_csv(data_dir / 'validation.csv')
                 check_group = validation['check'].str.split(' / ', n=1).str[0]
                 check_group = check_group.where(
@@ -799,21 +803,15 @@ def _notebook(staging, manifest, period):
                 )
                 check_summary = pd.crosstab(check_group.rename('Check group'), validation['status'])
                 check_summary
-                """
-                )
-            ),
-            code(
-                dedent(
-                    """\
+                """)),
+            code(dedent("""\
                 unresolved = validation.loc[
                     validation['status'].ne('pass'),
                     ['check', 'observed', 'reference', 'tolerance', 'status'],
                 ]
                 print(f'{len(unresolved):,} checks outside tolerance or missing.')
                 unresolved.head(10)
-                """
-                )
-            ),
+                """)),
             markdown(
                 "The complete lists are in `validation.csv` and the ChartBook catalog. "
                 "The catalog also links the model comparisons, predictor importance, "
@@ -821,6 +819,23 @@ def _notebook(staging, manifest, period):
             ),
         ]
     )
+    if unified:
+        # The third catalog's notebook owns all cost analysis. The replication
+        # notebook ends at portfolio construction and the paper checks.
+        start = next(
+            i
+            for i, cell in enumerate(notebook.cells)
+            if cell.cell_type == "markdown"
+            and cell.source.startswith("## Transaction-cost extension")
+        )
+        notebook.cells[start : start + 2] = [
+            markdown(
+                "## Implementation costs\n\n"
+                "The separate transaction-cost catalog starts from these same "
+                "forecast-sorted portfolios. Its notebook walks through the "
+                "full-turnover input and the common-calendar net-return engine."
+            )
+        ]
     NotebookClient(
         notebook,
         timeout=45,
@@ -832,14 +847,189 @@ def _notebook(staging, manifest, period):
     return path
 
 
+def _cost_notebook(staging):
+    """Execute a portable walkthrough of the common, frozen portfolio-level input."""
+    markdown = nbformat.v4.new_markdown_cell
+    code = nbformat.v4.new_code_cell
+    notebook = nbformat.v4.new_notebook(
+        cells=[
+            markdown(
+                "# Transaction costs: cleaned aggregates and economic value\n\n"
+                "The CSV bundle contains aggregate monthly forecast-sorted strategy "
+                "returns and drift-adjusted full turnover from the same replication "
+                "run. No stock-level data or model training are required for this tour. "
+                "The official results are generated by the shared transaction-cost "
+                "engine; this notebook illustrates the arithmetic and its implications."
+            ),
+            code(dedent("""\
+            import pandas as pd
+            import numpy as np
+            from pathlib import Path
+            from IPython.display import display
+            data = Path(".")
+            monthly = pd.read_csv(data / "cost_baseline.csv", parse_dates=["target_date"])
+            keys = ["period", "weighting", "model", "target_date"]
+            assert not monthly.duplicated(keys).any()
+            assert monthly.traded_fraction.dropna().ge(0).all()
+            monthly.groupby(["period", "weighting"]).agg(
+                models=("model", "nunique"), months=("target_date", "nunique"),
+                rows=("model", "size"), observed_turnover=("traded_fraction", "count")
+            )
+        """)),
+            markdown(
+                "## A configurable proportional fee\n\n"
+                "Full turnover counts both purchases and sales relative to reference "
+                "capital. Use only the common months across all strategies and "
+                "weighting schemes in a period. A 25 bps fee is 0.0025 per dollar "
+                "traded; change the parameter below to see how mean return changes. "
+                "An arbitrary fee is illustrative and does not overwrite the pipeline."
+            ),
+            code(dedent("""\
+            fee_bps = 25
+            matched = monthly.loc[monthly["comparable"]].copy()
+            matched["fee"] = fee_bps / 10_000 * matched.traded_fraction
+            matched["net"] = matched.gross_return - matched.fee
+            means = matched.groupby(["period", "weighting", "model"])[
+                ["gross_return", "traded_fraction", "fee", "net"]
+            ].mean()
+            assert np.allclose(means.net, means.gross_return - fee_bps/10_000*means.traded_fraction)
+            (100*means).loc[(slice(None), "VW", slice(None)), :].round(3)
+        """)),
+            markdown(
+                "Check the result with the independently aggregated mean formula. "
+                "This is a numerical consistency check using identical dates, not "
+                "a competing analysis or a claim of exact replication."
+            ),
+            code(dedent("""\
+            reconciliation = pd.read_csv(data / "average_cost_reconciliation.csv")
+            assert reconciliation.passed.all()
+            reconciliation.groupby("period").agg(
+                checks=("passed", "count"),
+                maximum_abs_error_pp=("difference_pp", lambda a: a.abs().max()),
+            )
+        """)),
+            markdown(
+                "## Compare the fee scenarios and a simple benchmark\n\n"
+                "The official summary also measures Sharpe and both drawdown "
+                "conventions from monthly paths. Relative economic value must "
+                "subtract OLS-3's net return under the same cost assumption. "
+                "It can be positive even when both strategies lose money."
+            ),
+            code(dedent("""\
+            summary = pd.read_csv(data / "cost_summary.csv")
+            highest = summary.cost_bps.max()
+            scores = summary.loc[summary.weighting.eq("VW") & summary.cost_bps.eq(highest),
+                ["period","model","mean_net","net_sharpe","break_even_bps"]].copy()
+            scores["mean_net"] *= 100
+            display(scores.sort_values(["period", "net_sharpe"], ascending=[True,False]).round(3))
+            compare = pd.read_csv(data / "benchmark_comparison.csv")
+            cols = ["period","model","gross_premium","extra_turnover",
+                    "net_premium","ci_lower","ci_upper","relative_break_even_bps","relative_status"]
+            shown = compare.loc[compare.weighting.eq("VW") & compare.cost_bps.eq(highest), cols].copy()
+            fields = ["gross_premium","extra_turnover","net_premium","ci_lower","ci_upper"]
+            shown[fields] *= 100
+            shown.round(3)
+        """)),
+            markdown(
+                "## Forecast ties and the limits of interpretation\n\n"
+                "Flat-signal months remain in the fixed portfolio strategy. A "
+                "deterministic tie-break does not demonstrate useful stock ranking, "
+                "and a low measured turnover rate can be misleading. These scenario "
+                "comparisons cannot measure heterogeneous spreads, market impact, "
+                "financing, borrow fees or implementation capacity. The PDF report "
+                "develops the original/update gross-return and cost-savings decomposition."
+            ),
+            code(dedent("""\
+            flags = pd.read_csv(data / "flat_signal_diagnostic.csv")
+            display(flags.loc[flags.weighting.eq("VW")])
+            change = pd.read_csv(data / "period_decomposition.csv")
+            change.loc[change.weighting.eq("VW") & change.cost_bps.eq(highest),
+                       ["model","gross_change","cost_savings","net_change"]].assign(
+                           gross_change=lambda a:100*a.gross_change,
+                           cost_savings=lambda a:100*a.cost_savings,
+                           net_change=lambda a:100*a.net_change
+                       ).round(3)
+        """)),
+        ]
+    )
+    NotebookClient(
+        notebook,
+        timeout=45,
+        kernel_name="python3",
+        resources={"metadata": {"path": str(staging)}},
+    ).execute()
+    path = staging / "cost_tour.ipynb"
+    nbformat.write(notebook, path)
+    return path
+
+
+def _catalog_manifest(source, destination, *, extension=False, unified=False):
+    """Retain a self-contained manifest subset for each site catalog.
+
+    The root manifest is the registration source of truth. Generate a
+    functional subset rather than pointing one period at unavailable tables.
+    """
+    text = source.read_text(encoding="utf-8")
+    chunks = re.split(r"(?m)(?=^\[)", text)
+    result = []
+    for chunk in chunks:
+        match = re.match(r"^\[([^\]]+)\]", chunk)
+        key = match.group(1) if match else ""
+        is_extension = (
+            key == "notebooks.cost_tour"
+            or key.startswith("charts.extension_")
+            or key.startswith("dataframes.")
+            and key.split(".")[-1] in COST_DATAFRAMES
+        )
+        old_cost = key in {"dataframes.transaction_costs", "charts.figure_costs"}
+        if extension:
+            keep = is_extension or key in {"", "project", "scripts"}
+        else:
+            keep = not is_extension and (not unified or not old_cost)
+        if keep:
+            result.append(chunk)
+    destination.write_text("".join(result), encoding="utf-8")
+
+
+def _chartbook_build(staging, output, command):
+    subprocess.run(
+        [
+            command,
+            "docs",
+            "build",
+            "--project-dir",
+            str(staging),
+            "--force-write",
+            str(output),
+        ],
+        env={**os.environ, "CHARTBOOK_TRUST": "all"},
+        check=True,
+    )
+
+
+def _chart_html(staging, chart, image_path, caption):
+    encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
+    (staging / f"{chart}.html").write_text(
+        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        "<title>Research figure</title>"
+        f'<img alt="{escape(caption)}" style="max-width:100%" '
+        f'src="data:image/png;base64,{encoded}">',
+        encoding="utf-8",
+    )
+
+
 def write_site(output, manifest_path, destination):
-    """Build one navigable ChartBook catalog per evaluation period."""
+    """Build one catalog per replication period plus the shared cost study."""
     output = Path(output).resolve()
     destination = Path(destination).resolve()
     manifest_path = Path(manifest_path).resolve()
     manifest = json.loads((output / "run_summary.json").read_text())
     profile = manifest["profile"]
-    chartbook = Path(sys.executable).with_name("chartbook")
+    extension = output / "transaction_costs"
+    unified = (extension / "extension_section.tex").is_file()
+    chartbook = Path(sys.executable).with_name(
+        "chartbook.exe" if os.name == "nt" else "chartbook"
+    )
     chartbook_command = str(chartbook) if chartbook.is_file() else "chartbook"
     destination.mkdir(parents=True, exist_ok=True)
     links = []
@@ -848,6 +1038,8 @@ def write_site(output, manifest_path, destination):
             staging = Path(path) / f"gkx_{period}"
             staging.mkdir()
             for file, *_ in DATAFRAMES.values():
+                if unified and file == "table_costs.csv":
+                    continue
                 shutil.copyfile(output / period / file, staging / file)
             macro_csv = staging / "table_04.csv"
             macro = pd.read_csv(
@@ -862,47 +1054,81 @@ def write_site(output, manifest_path, destination):
                 **{
                     chart: (output / period / f"{chart}.png", caption)
                     for chart, caption in FIGURES.items()
+                    if not unified or chart != "figure_costs"
                 },
                 "table_04_chart": (macro_image, TABLES["table_04"][0]),
             }
             for chart, (image_path, caption) in charts.items():
-                image = image_path.read_bytes()
-                encoded = base64.b64encode(image).decode("ascii")
-                (staging / f"{chart}.html").write_text(
-                    '<!doctype html><html lang="en"><meta charset="utf-8">'
-                    "<title>Research figure</title>"
-                    f'<img alt="{caption}" style="max-width:100%" '
-                    f'src="data:image/png;base64,{encoded}">'
-                )
-            shutil.copyfile(manifest_path, staging / "chartbook.toml")
+                _chart_html(staging, chart, image_path, caption)
+            _catalog_manifest(
+                manifest_path, staging / "chartbook.toml", unified=unified
+            )
             (staging / "README.md").write_text(
                 f"# {period.title()} period\n\n{manifest['sample']} "
                 f"using the `{profile}` profile.\n",
                 encoding="utf-8",
             )
-            notebook = _notebook(staging, manifest, period)
-            subprocess.run(
-                [
-                    chartbook_command,
-                    "docs",
-                    "build",
-                    "--project-dir",
-                    str(staging),
-                    "--force-write",
-                    str(destination / period),
-                ],
-                env={**os.environ, "CHARTBOOK_TRUST": "all"},
-                check=True,
-            )
+            notebook = _notebook(staging, manifest, period, unified=unified)
+            _chartbook_build(staging, destination / period, chartbook_command)
             with ZipFile(
                 destination / period / "data_tour.zip", "w", compression=ZIP_DEFLATED
             ) as bundle:
                 bundle.write(notebook, notebook.name)
                 for name in TOUR_INPUTS:
+                    if unified and name == "table_costs.csv":
+                        continue
                     bundle.write(staging / name, name)
         links.append(
             f'<li><a href="{period}/index.html">{period.title()} period</a> '
             f'· <a href="{period}/data_tour.zip">Download notebook and inputs</a></li>'
+        )
+    study_link = ""
+    if unified:
+        # One combined catalog keeps the original/update comparison and
+        # its data lineage intact without duplicating tables across catalogs.
+        with tempfile.TemporaryDirectory(prefix="gkx-cost-chartbook-") as path:
+            staging = Path(path) / "gkx_costs"
+            staging.mkdir()
+            for key in COST_DATAFRAMES:
+                shutil.copyfile(extension / f"{key}.csv", staging / f"{key}.csv")
+            shutil.copyfile(
+                extension / "run_summary.json", staging / "run_summary.json"
+            )
+            for chart, (_, caption) in COST_CHARTS.items():
+                _chart_html(staging, chart, extension / f"{chart}.png", caption)
+            _catalog_manifest(manifest_path, staging / "chartbook.toml", extension=True)
+            (staging / "README.md").write_text(
+                "# Transaction costs and the economic value of machine learning\n\n"
+                f"{manifest['sample']}, {profile} profile. Browse the registered "
+                "aggregate inputs, cost scenarios, derived summaries and graphics. "
+                "The data-tour notebook is runnable without proprietary raw data. "
+                "See the project PDF for economic interpretation.",
+                encoding="utf-8",
+            )
+            notebook = _cost_notebook(staging)
+            cost_dest = destination / "transaction_costs"
+            _chartbook_build(staging, cost_dest, chartbook_command)
+            for name in [
+                "run_summary.json",
+                "FINDINGS.md",
+                "RESULTS.html",
+                *(f"{chart}.png" for chart in COST_CHARTS),
+                *(f"{key}.csv" for key in COST_DATAFRAMES),
+            ]:
+                # Keep a plain, stable download path for the generated narrative,
+                # figures, and provenance outside ChartBook's rendered pages.
+                shutil.copyfile(extension / name, cost_dest / name)
+            with ZipFile(
+                cost_dest / "cost_tour.zip", "w", compression=ZIP_DEFLATED
+            ) as bundle:
+                bundle.write(notebook, notebook.name)
+                for name in COST_TOUR_INPUTS:
+                    bundle.write(staging / name, name)
+        study_link = (
+            '<li><a href="transaction_costs/index.html">Transaction costs and economic value</a> '
+            '· <a href="transaction_costs/RESULTS.html">Read economic findings</a> '
+            '· <a href="transaction_costs/run_summary.json">Data lineage receipt</a> '
+            '· <a href="transaction_costs/cost_tour.zip">Download notebook and inputs</a></li>'
         )
     shutil.copyfile(output / "report.pdf", destination / "report.pdf")
     shutil.copyfile(output / "run_summary.json", destination / "run_summary.json")
@@ -916,7 +1142,12 @@ def write_site(output, manifest_path, destination):
             for period in manifest["periods"]
         )
         + "- [LaTeX report](report.pdf)\n"
-        + "- [Sources and methods](run_summary.json)\n",
+        + "- [Sources and methods](run_summary.json)\n"
+        + (
+            "- [Transaction costs and economic value](transaction_costs/index.html)\n"
+            if study_link
+            else ""
+        ),
         encoding="utf-8",
     )
     (destination / "index.html").write_text(
@@ -926,6 +1157,7 @@ def write_site(output, manifest_path, destination):
         + '<p><a href="report.pdf">LaTeX report (PDF)</a> | '
         '<a href="run_summary.json">Sources and methods</a></p><ul>'
         + "".join(links)
+        + study_link
         + "</ul></main>"
     )
 

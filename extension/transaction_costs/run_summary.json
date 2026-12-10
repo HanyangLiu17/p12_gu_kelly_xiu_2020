@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "sample": "Historical sample",
+  "profile": "appendix",
+  "periods": {
+    "original": {
+      "first_return": "1987-01",
+      "last_return": "2016-12",
+      "forecast_months": 360,
+      "r2_oos_pct": {
+        "OLS": -7348.2635961268625,
+        "OLS-3": 0.2086325969829938,
+        "PLS": 0.3032402365827469,
+        "PCR": 0.365975810073349,
+        "ENet": 0.0154118203398279,
+        "GLM": 0.1452235439168614,
+        "RF": 0.4051320507584388,
+        "GBRT": 0.361929698884067,
+        "NN1": 0.408622235293421,
+        "NN2": 0.4700593675854736,
+        "NN3": 0.5066561875333719,
+        "NN4": 0.5140920961043016,
+        "NN5": 0.4440018783018806
+      },
+      "validation": {
+        "pass": 893,
+        "outside tolerance": 402
+      }
+    },
+    "update": {
+      "first_return": "2017-01",
+      "last_return": "2025-12",
+      "forecast_months": 108,
+      "r2_oos_pct": {
+        "OLS": -1.0111828831281366,
+        "OLS-3": 0.0179576204060172,
+        "PLS": 0.0400903889861359,
+        "PCR": 0.0172506102569802,
+        "ENet": 0.036975291520569,
+        "GLM": 0.0122971522153347,
+        "RF": 0.0218011821190078,
+        "GBRT": 0.026294510741498,
+        "NN1": 0.0095707641775466,
+        "NN2": -0.0018304762830378,
+        "NN3": 0.04035390288043,
+        "NN4": 0.1266452496846093,
+        "NN5": 0.0989781599024186
+      },
+      "validation": {
+        "pass": 9
+      }
+    }
+  },
+  "committed_end_return": "2025-12",
+  "source_kind": "pinned_aggregate",
+  "source_ref": "0256d3f74c2dbc5b945556d3f758e75fdcffe826",
+  "fixture": false,
+  "models": [
+    "OLS-3",
+    "PLS",
+    "PCR",
+    "ENet",
+    "GLM",
+    "RF",
+    "GBRT",
+    "NN1",
+    "NN2",
+    "NN3",
+    "NN4",
+    "NN5"
+  ],
+  "weightings": [
+    "VW",
+    "EW"
+  ],
+  "turnover_units": "one-way",
+  "return_units": "decimal monthly excess-return fraction",
+  "trading_units": "total purchases plus sales per reference capital dollar",
+  "input_sha256": {
+    "run_summary.json": "e9b4775b8735fac46ddf967d936ed53009048d19bfca30b77c0e1fe13cc4e9e0",
+    "original/portfolio_monthly.csv": "0fe25949aa7e8b80ca1300e3c197941d807d221f4739818a78d843ecd40a7a83",
+    "original/turnover_monthly.csv": "52d39b72b6ee158047185d914ed31838b2a624b841872f8f3edd03a1570d94f2",
+    "original/forecast_counts.csv": "22ddebd95318d7c545251fa63d80394e3c74bac17d1ad54fc042757a6754fa7e",
+    "original/table_08.csv": "99855e5514f0c88fa44f5a39a4bb1d0d8d0dd10098f191ddd0ec00b151f996c1",
+    "update/portfolio_monthly.csv": "29c5aeb797032e35a191a05a4d94af61eeaed7123a3cd4c00a4a0d15858438d6",
+    "update/turnover_monthly.csv": "ecd058c9b850e5ed749ba9727c3b2836eed68678f3aaf7fdfbc63762bd31ca68",
+    "update/forecast_counts.csv": "8caf9ef3be0c9eb5f0ee311667872ce9450866bfe1bbc8536f68237eb7c5c01b",
+    "update/table_08.csv": "98db95c00d73df761b43175ec94386cfdebfb3ef12440b62e5ec3ac9e0c95493"
+  },
+  "snapshot_sha256_lf": {
+    "monthly_portfolios.csv": "870733e2dbf33aeb20764e20a93f8b136e0a3a765d1d198fe41feae779aefa99",
+    "handoff_audit.json": "5de30cbeca9d210b110894b2e06c0b1e5f7ae82705d3134407386acb742b6465"
+  },
+  "publication_sha256_lf": {
+    "original/table_01.csv": "f8d27335ab336ed4a723ed8a71079efe66483886ec9d3c192a0b7e8f0ed99dca",
+    "original/table_07.csv": "a056bae338f3c676ae99b5c8d342999cd662c17089bbd265008504d9c2f08cce",
+    "original/table_08.csv": "99855e5514f0c88fa44f5a39a4bb1d0d8d0dd10098f191ddd0ec00b151f996c1",
+    "original/table_costs.csv": "9c3567954dc7929ee964845b4cbdf3c71c4b4620f1cc26bb127212f80ac3d5c2",
+    "original/validation.csv": "c7a5ca8fa7fbd9fbeff81b57a8d9608147a2ba7a9c168fa3bfe58b124d0cc0fb",
+    "update/table_01.csv": "480939c8d944251a83392b6cc4693c9fa1eeaf1016e1ba3ba3df19ddb3a28412",
+    "update/table_07.csv": "4ec98b40c3bedefa93ef11fbebbc50cba0d759f0357f4fe36a3d47fc64df7ae1",
+    "update/table_08.csv": "98db95c00d73df761b43175ec94386cfdebfb3ef12440b62e5ec3ac9e0c95493",
+    "update/table_costs.csv": "82e0b86d58bc30c15cfa852cecdaa311118f6d74c7e8979fe2c73587ba347613",
+    "update/validation.csv": "895be56d8df00adf230482a347e8f9562d636d273ca45e8cfc2e6f537fcf70f2"
+  },
+  "cost_bps": [
+    0.0,
+    5.0,
+    10.0,
+    25.0,
+    50.0
+  ],
+  "count_aggregate_mean_checks": 240,
+  "count_published_cost_field_checks": 1920,
+  "common_months": {
+    "original": 359,
+    "update": 108
+  },
+  "comparison_calendar": "common finite gross returns and full trade amounts across all portfolio models and both weights",
+  "cost_model": "fixed gross exposure +1/-1 per unit reference capital; fees charged to actual two-way traded dollars; no trading feedback",
+  "relative_benchmark": "OLS-3",
+  "hac_lags": 3
+}

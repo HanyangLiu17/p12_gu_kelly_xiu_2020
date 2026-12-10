@@ -23,3 +23,5 @@ jobs:
         run: uv run --locked python -m doit
       - name: Exercise both independent replications and their result collector
         run: uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit jerry_tests team_study
+      - name: Validate the reviewed portfolio snapshot
+        run: uv run --locked python -m doit verify_cost_publication

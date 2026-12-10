@@ -24,6 +24,14 @@ SNAPSHOT = Path(get_var("snapshot", DATA / DEFAULT_SNAPSHOT))
 PROFILE = get_var("profile", "course")
 DEVICE = get_var("device", "cpu")
 JOBS = get_var("jobs", "1")
+COST_PUBLICATION = Path(get_var("cost_publication", ROOT / "publication/p12"))
+COST_HANDOFF = get_var("cost_handoff")
+COST_SOURCE_REF = get_var("cost_source_ref")
+COST_AUDIT_OUTPUT = Path(
+    get_var("cost_audit_output", config("OUTPUT_DIR") / "handoff_audit.json")
+)
+COST_BPS = get_var("cost_bps", "0,5,10,25,50")
+COST_OUTPUT = Path(get_var("cost_output", config("OUTPUT_DIR") / "transaction_costs"))
 RUN_LABEL = PROFILE if MODE == "historical" and PROFILE != "course" else MODE
 OUTPUT = Path(get_var("output", config("OUTPUT_DIR") / f"gkx-{RUN_LABEL}"))
 SITE = Path(get_var("site_dir", ROOT / "docs"))
@@ -117,13 +125,188 @@ EXHIBIT_PATHS = [
 DOIT_CONFIG = {
     "backend": "sqlite3",
     "dep_file": str(ROOT / f".doit-db-{MODE}.sqlite"),
-    "default_tasks": ["tests", "study"],
+    "default_tasks": (
+        ["tests", "study_costs", "transaction_costs"]
+        if MODE == "fixture"
+        else ["tests", "study_costs"]
+    ),
 }
 
 
 def task_tests():
     """Run the research and template helper tests offline."""
     return {"actions": [[sys.executable, "-m", "pytest", "-q"]], "verbosity": 2}
+
+
+def _cost_sources():
+    return [
+        str(SRC / name)
+        for name in (
+            "gkx_transaction_costs.py",
+            "gkx_costs.py",
+            "gkx_cost_inputs.py",
+            "gkx_average_costs.py",
+            "gkx_cost_report.py",
+            "gkx_cost_publication.py",
+            "gkx_handoff_audit.py",
+        )
+    ]
+
+
+def _cost_targets(destination):
+    from gkx_transaction_costs import OUTPUT_FILES
+
+    return [str(destination / name) for name in OUTPUT_FILES]
+
+
+def _pinned_dependencies():
+    pin = COST_PUBLICATION / "transaction_cost_inputs"
+    return [
+        str(pin / name)
+        for name in ("manifest.json", "monthly_portfolios.csv", "handoff_audit.json")
+    ] + [
+        str(COST_PUBLICATION / "run_summary.json"),
+        *[
+            str(COST_PUBLICATION / period / name)
+            for period in ("original", "update")
+            for name in (
+                "table_01.csv",
+                "table_07.csv",
+                "table_08.csv",
+                "table_costs.csv",
+                "validation.csv",
+            )
+        ],
+        str(SRC / "settings.py"),
+        str(ROOT / "uv.lock"),
+    ]
+
+
+def task_transaction_costs():
+    """Recompute the unified extension from the approved aggregate input, with no fitting."""
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_transaction_costs.py"),
+                "--publication",
+                str(COST_PUBLICATION),
+                "--out",
+                str(COST_OUTPUT),
+                "--cost-bps",
+                COST_BPS,
+            ]
+        ],
+        "file_dep": _pinned_dependencies() + _cost_sources(),
+        "targets": _cost_targets(COST_OUTPUT),
+        "uptodate": [config_changed({"fee_grid": COST_BPS})],
+        "verbosity": 2,
+    }
+
+
+def task_cost_review_summary():
+    """Produce a compact review copy from the single generated default-fee study."""
+    from gkx_transaction_costs import REVIEW_FILES, review_summary
+
+    destination = Path(
+        get_var("summary_output", config("OUTPUT_DIR") / "transaction_cost_review")
+    )
+    return {
+        "actions": [(review_summary, [COST_OUTPUT, destination])],
+        "task_dep": ["transaction_costs"],
+        "file_dep": _cost_targets(COST_OUTPUT),
+        "targets": [str(destination / f) for f in REVIEW_FILES],
+        "verbosity": 2,
+    }
+
+
+def task_study_costs():
+    """Compute the same extension from the freshly assembled historical or fixture study."""
+    inputs = [
+        str(OUTPUT / period / name)
+        for period in PERIODS
+        for name in (
+            "portfolio_monthly.csv",
+            "turnover_monthly.csv",
+            "table_08.csv",
+            *(["forecast_counts.csv"] if MODE == "historical" else []),
+        )
+    ]
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_transaction_costs.py"),
+                "--assembled",
+                str(OUTPUT),
+                "--out",
+                str(OUTPUT / "transaction_costs"),
+                "--cost-bps",
+                COST_BPS,
+                *(["--fixture"] if MODE == "fixture" else []),
+            ]
+        ],
+        "task_dep": ["study"],
+        "file_dep": [
+            str(OUTPUT / "run_summary.json"),
+            *inputs,
+            *_cost_sources(),
+            str(ROOT / "uv.lock"),
+        ],
+        "targets": _cost_targets(OUTPUT / "transaction_costs"),
+        "uptodate": [config_changed({"fee_grid": COST_BPS})],
+        "verbosity": 2,
+    }
+
+
+def task_verify_cost_publication():
+    """Verify the pinned aggregate snapshot and replication exhibits."""
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_cost_publication.py"),
+                "--publication",
+                str(COST_PUBLICATION),
+            ]
+        ],
+        "file_dep": _pinned_dependencies() + _cost_sources(),
+        "verbosity": 2,
+    }
+
+
+def task_audit_final_handoff():
+    """Independently reconcile the complete original handoff, when available locally."""
+    from gkx_cost_inputs import HANDOFF_FILES
+
+    if not COST_HANDOFF or not COST_SOURCE_REF:
+
+        def missing():
+            raise ValueError("Supply cost_handoff=PATH and cost_source_ref=RUN_ID")
+
+        return {"actions": [missing], "verbosity": 2}
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_handoff_audit.py"),
+                "--handoff",
+                COST_HANDOFF,
+                "--publication",
+                str(COST_PUBLICATION),
+                "--publication-ref",
+                COST_SOURCE_REF,
+                "--out",
+                str(COST_AUDIT_OUTPUT),
+            ]
+        ],
+        "file_dep": [str(Path(COST_HANDOFF) / name) for name in HANDOFF_FILES]
+        + _pinned_dependencies()
+        + _cost_sources(),
+        "targets": [str(COST_AUDIT_OUTPUT)],
+        "uptodate": [config_changed({"source_ref": COST_SOURCE_REF})],
+        "verbosity": 2,
+    }
 
 
 def task_public_inputs():
@@ -175,7 +358,20 @@ def task_study():
     dependencies = [
         str(path)
         for path in sorted(SRC.glob("gkx_*.py"))
-        if path.stem not in {"gkx_report", "gkx_site_publication", "gkx_wrds_export"}
+        if path.stem
+        not in {
+            "gkx_report",
+            "gkx_site_publication",
+            "gkx_wrds_export",
+            "gkx_average_costs",
+            "gkx_cost_inputs",
+            "gkx_cost_fixture",
+            "gkx_handoff_audit",
+            "gkx_cost_publication",
+            "gkx_cost_report",
+            "gkx_transaction_costs",
+            "gkx_review",
+        }
     ]
     dependencies += [
         str(SRC / "settings.py"),
@@ -216,7 +412,19 @@ def task_study():
         "actions": commands,
         "task_dep": task_dependencies,
         "file_dep": dependencies,
-        "targets": [str(OUTPUT / "run_summary.json"), *EXHIBIT_PATHS],
+        "targets": [
+            str(OUTPUT / "run_summary.json"),
+            *EXHIBIT_PATHS,
+            *[
+                str(OUTPUT / period / name)
+                for period in PERIODS
+                for name in (
+                    "portfolio_monthly.csv",
+                    "turnover_monthly.csv",
+                    *(["forecast_counts.csv"] if MODE == "historical" else []),
+                )
+            ],
+        ],
         "uptodate": [
             config_changed(
                 {
@@ -235,8 +443,9 @@ def task_pdf():
     """Compile one LaTeX report covering the original sample and update."""
     return {
         "actions": [[sys.executable, str(SRC / "gkx_report.py"), "pdf", str(OUTPUT)]],
-        "task_dep": ["study"],
+        "task_dep": ["study_costs"],
         "file_dep": [
+            *_cost_targets(OUTPUT / "transaction_costs"),
             str(OUTPUT / "run_summary.json"),
             str(SRC / "gkx_report.py"),
             *EXHIBIT_PATHS,
@@ -273,6 +482,65 @@ def task_site():
         "file_dep": [str(ROOT / "chartbook.toml"), str(OUTPUT / "report.pdf")],
         "targets": [str(SITE / "index.html")],
         "uptodate": [False],
+        "verbosity": 2,
+    }
+
+
+def task_review_report():
+    """Build the real-data PDF from reviewed aggregates; do not launch historical fitting."""
+    destination = Path(get_var("review_output", config("OUTPUT_DIR") / "gkx-reviewed"))
+    from gkx_review import build_review
+
+    return {
+        "actions": [
+            (build_review, [COST_PUBLICATION, destination], {"cost_bps": COST_BPS})
+        ],
+        "file_dep": _pinned_dependencies()
+        + _cost_sources()
+        + [
+            str(SRC / "gkx_review.py"),
+            str(SRC / "gkx_report.py"),
+            str(SRC / "gkx_site_publication.py"),
+            *[
+                str(p)
+                for period in ("original", "update")
+                for p in sorted((COST_PUBLICATION / period).glob("*"))
+                if p.is_file()
+            ],
+        ],
+        "targets": [
+            str(destination / "report.pdf"),
+            *_cost_targets(destination / "transaction_costs"),
+        ],
+        "uptodate": [config_changed({"fee_grid": COST_BPS})],
+        "verbosity": 2,
+    }
+
+
+def task_review_site():
+    """Build the reviewed historical ChartBook locally, with no deployment."""
+    destination = Path(get_var("review_output", config("OUTPUT_DIR") / "gkx-reviewed"))
+    site = Path(get_var("review_site_dir", config("OUTPUT_DIR") / "reviewed-site"))
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_report.py"),
+                "site",
+                str(destination),
+                "--manifest",
+                str(ROOT / "chartbook.toml"),
+                "--site-dir",
+                str(site),
+            ]
+        ],
+        "task_dep": ["review_report"],
+        "file_dep": [
+            str(ROOT / "chartbook.toml"),
+            str(destination / "report.pdf"),
+            *_cost_targets(destination / "transaction_costs"),
+        ],
+        "targets": [str(site / "index.html")],
         "verbosity": 2,
     }
 
