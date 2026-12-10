@@ -485,6 +485,35 @@ def task_site():
     }
 
 
+def task_refit_reviewed():
+    """Independently refit the two-period historical appendix and compare with the release."""
+    from gkx_reference import refit_reference
+
+    output = Path(
+        get_var("reference_output", config("OUTPUT_DIR") / "gkx-reference-refit")
+    )
+    return {
+        "actions": [
+            (
+                refit_reference,
+                [
+                    COST_PUBLICATION,
+                    output,
+                    SNAPSHOT,
+                    PUBLIC,
+                    PREPARED,
+                    DEVICE,
+                    JOBS,
+                    COST_BPS,
+                ],
+            )
+        ],
+        "uptodate": [False],
+        "verbosity": 2,
+        "io": {"capture": False},
+    }
+
+
 def task_review_report():
     """Build the real-data PDF from reviewed aggregates; do not launch historical fitting."""
     destination = Path(get_var("review_output", config("OUTPUT_DIR") / "gkx-reviewed"))
@@ -498,6 +527,10 @@ def task_review_report():
         + _cost_sources()
         + [
             str(SRC / "gkx_review.py"),
+            str(SRC / "gkx_reference.py"),
+            str(SRC / "gkx_diagnostics.py"),
+            str(SRC / "gkx_panel.py"),
+            str(ROOT / "data_manual/gkx/published_cells.csv"),
             str(SRC / "gkx_report.py"),
             str(SRC / "gkx_site_publication.py"),
             *[
@@ -509,6 +542,7 @@ def task_review_report():
         ],
         "targets": [
             str(destination / "report.pdf"),
+            str(destination / "validation_audit.json"),
             *_cost_targets(destination / "transaction_costs"),
         ],
         "uptodate": [config_changed({"fee_grid": COST_BPS})],
@@ -865,7 +899,8 @@ def _unified_command(step):
         "slurm_memory",
         "slurm_gres",
     ):
-        val = get_var(k)
+        machine_setting = {"slurm_account": "MIDWAY_ACCOUNT", "slurm_partition": "MIDWAY_PARTITION"}.get(k)
+        val = get_var(k) or (config(machine_setting) if machine_setting and get_var("backend") == "slurm" else None)
         if val:
             args.extend(["--" + k.replace("_", "-"), str(val)])
     # The plan path includes user parameters so simultaneous choices never overwrite one another.
@@ -875,7 +910,7 @@ def _unified_command(step):
 
 def task_unified_data():
     """Pull or reuse one canonical panel, verify its checksums and register the run."""
-    return {"actions": [_unified_command("data")], "uptodate": [False], "verbosity": 2}
+    return {"actions": [_unified_command("data")], "uptodate": [False], "verbosity": 2, "io": {"capture": False}}
 
 
 def task_unified_fit():

@@ -69,7 +69,13 @@ transaction costs and publication, run
 
     uv run --locked --python 3.12 python -m doit mode=fixture reproduce
 
-To train both implementations on historical data, set up your WRDS credentials
+To refit the released independent specification and compare every numerical
+cell in Tables 1, 3, 4, 5, 7 and 8, run
+
+    uv run --locked --python 3.12 python -m doit refit_reviewed
+
+The README documents the optional local .env and PostgreSQL password file.
+For a new combined historical run, set up your WRDS credentials
 or add prepared=/path/to/prepared to the command before the task name.
 
     uv run --locked --python 3.12 python -m doit mode=historical end=2025-12 reproduce
@@ -80,7 +86,9 @@ checkpoint reuse, distributed workers, Midway Slurm options and Pages.
 
 4. Download the latest Midway status and tables
 
-From a computer with OpenSSH and access to the campaign, run
+From a computer with OpenSSH and access to the campaign, set MIDWAY_SSH in
+your local .env to your SSH alias or CNetID@midway3.rcc.uchicago.edu. Set
+MIDWAY_RUN to the full remote path to read another user's shared campaign. Run
 
     uv run --no-project --python 3.12 python scripts/team/sync_midway.py --tables
 

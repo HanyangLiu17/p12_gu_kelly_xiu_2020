@@ -177,3 +177,33 @@ def test_midway_controller_count_excludes_preparation():
     payload["ledger"]["tasks"].pop("2025/RF")
     with pytest.raises(ValueError, match="do not match"):
         summarize(payload)
+
+
+def test_resume_refits_nonconverged_and_damaged_shards(tmp_path):
+    from gkx_unified import reusable_shard
+    from gkx_unified_data import digest, save
+
+    cfg = {"data_id": "panel", "engine_hash": "engine", "action": "resume"}
+    for name in ("predictions.parquet", "importance.parquet"):
+        (tmp_path / name).write_bytes(b"placeholder for checksum test")
+    meta = tmp_path / "selection.json"
+    for converged in (True, False):
+        save(meta, {"parameters": {"optimizer": {"converged": converged}}})
+        files = {
+            name: digest(tmp_path / name)
+            for name in ("selection.json", "importance.parquet", "predictions.parquet")
+        }
+        save(
+            tmp_path / "receipt.json",
+            {
+                "author": "jerry",
+                "year": 2003,
+                "model": "ENet",
+                "source_token": None,
+                "files": files,
+                **cfg,
+            },
+        )
+        assert reusable_shard(tmp_path, cfg, "jerry", 2003, "ENet", None) is converged
+    (tmp_path / "receipt.json").write_text("{")
+    assert not reusable_shard(tmp_path, cfg, "jerry", 2003, "ENet", None)

@@ -15,7 +15,9 @@
 # Secrets saved in environment files
 .env*
 # Allow example environment file
-!.env.example*
+!.env.example
+.pgpass
+pgpass.conf
 
 # Other
 temp*.csv

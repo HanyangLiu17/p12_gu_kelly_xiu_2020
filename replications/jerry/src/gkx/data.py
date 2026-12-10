@@ -488,7 +488,7 @@ def snapshot_path(data_dir, debug=True, seed=32800):
     return data_dir / ("debug" if debug else "real") / f"{cfg['start']}_{cfg['end']}_{signature}"
 
 
-def prepare_data(data_dir, debug=True, username="jiaruifeng", seed=32800, *, inputs=None):
+def prepare_data(data_dir, debug=True, username=None, seed=32800, *, inputs=None):
     """Publish tidy data; only explicit real mode opens authenticated data sources."""
     data_dir = Path(data_dir)
     directory = snapshot_path(data_dir, debug, seed)

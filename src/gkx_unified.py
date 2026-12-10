@@ -127,6 +127,38 @@ def stage_data(args):
     return cfg
 
 
+def reusable_shard(path, config, author, year, model, token):
+    """Use the same receipt checks before skipping a local fit or a Slurm allocation."""
+    try:
+        receipt = load(path / "receipt.json")
+        identity = (
+            receipt["author"],
+            receipt["year"],
+            receipt["model"],
+            receipt["data_id"],
+            receipt["engine_hash"],
+        )
+        if identity != (author, year, model, config["data_id"], config["engine_hash"]):
+            return False
+        files = receipt["files"]
+        if receipt.get("source_token") != token or not {
+            "selection.json",
+            "predictions.parquet",
+            "importance.parquet",
+        }.issubset(files):
+            return False
+        if config["action"] == "resume" and not eligible_fit(
+            load(path / "selection.json")
+        ):
+            return False
+        return all(
+            (path / name).is_file() and digest(path / name) == checksum
+            for name, checksum in files.items()
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def worker(cfg, author, year, models):
     config = load(cfg)
     run = Path(config["run"])
@@ -140,19 +172,7 @@ def worker(cfg, author, year, models):
             start = time.monotonic()
             try:
                 token = source_token(src, config["action"])
-                old = (
-                    load(path / "receipt.json")
-                    if (path / "receipt.json").exists()
-                    else {}
-                )
-                if (
-                    old
-                    and old.get("source_token") == token
-                    and all(
-                        (path / n).is_file() and digest(path / n) == value
-                        for n, value in old["files"].items()
-                    )
-                ):
+                if reusable_shard(path, config, author, year, model, token):
                     error.unlink(missing_ok=True)
                     print(f"REUSE {author} {year} {model}", flush=True)
                     continue
@@ -282,22 +302,8 @@ def run_workers(cfg, args):
             for year in years:
                 for index, model in enumerate(MODEL_NAMES):
                     folder = run / author / str(year) / model
-                    receipt = (
-                        load(folder / "receipt.json")
-                        if (folder / "receipt.json").is_file()
-                        else {}
-                    )
-                    token = source_token(
-                        input_path(conf, author, year, model), conf["action"]
-                    )
-                    if (
-                        not receipt
-                        or receipt.get("source_token") != token
-                        or not all(
-                            (folder / n).is_file() and digest(folder / n) == h
-                            for n, h in receipt.get("files", {}).items()
-                        )
-                    ):
+                    token = source_token(input_path(conf, author, year, model), conf["action"])
+                    if not reusable_shard(folder, conf, author, year, model, token):
                         needed.append((year - years[0]) * len(MODEL_NAMES) + index)
             if not needed:
                 continue
@@ -346,7 +352,7 @@ def run_workers(cfg, args):
                     flush=True,
                 )
         if not any(run.glob("*/*/*/receipt.json")):
-            raise RuntimeError(f"No worker produced a candidate. See {logs}")
+            print(f"No Slurm worker produced a candidate. See {logs}. Continuing to the model-year audit.", flush=True)
         return
 
     def execute(task):

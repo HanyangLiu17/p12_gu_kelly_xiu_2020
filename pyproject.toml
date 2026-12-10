@@ -60,8 +60,8 @@ select = ["E", "F", "I"]
 
 [tool.gkx.midway_console]
 host = "midway3.rcc.uchicago.edu"
-user = "jerryfeng"
-wrds_user = "jiaruifeng"
+user = ""
+wrds_user = ""
 account = "finm32800"
 base = "/project/finm32800/{user}/p12-gkx"
 run = "{base}/latest-run"

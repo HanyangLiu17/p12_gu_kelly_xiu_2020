@@ -1,9 +1,11 @@
 """Export a local GKX snapshot from WRDS with explicit connection opt-in."""
 
 import argparse
+import getpass
 import hashlib
 import json
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -830,6 +832,57 @@ def combine_snapshots(original, delta, destination):
         staging.rename(destination)
 
 
+def wrds_connector(settings, driver):
+    """Authenticate once in the user's terminal and reuse the login on reconnect."""
+    username = (settings("WRDS_USERNAME") or "").strip()
+    if username.lower() in {"", "your_wrds_username"}:
+        if not sys.stdin.isatty():
+            raise SystemExit(
+                "Set WRDS_USERNAME in your local .env or run in a terminal."
+            )
+        username = input("WRDS username: ").strip()
+        if not username:
+            raise SystemExit("WRDS username is required.")
+
+    options = dict(
+        host=WRDS_HOST,
+        port=WRDS_PORT,
+        dbname="wrds",
+        user=username,
+        sslmode="require",
+        connect_timeout=90,
+        keepalives=1,
+        keepalives_idle=30,
+        keepalives_interval=10,
+        keepalives_count=5,
+        application_name="FINM 32800 GKX replication",
+    )
+    passfile = settings("PGPASSFILE")
+    if passfile:
+        options["passfile"] = str(Path(passfile).expanduser().resolve())
+    password = settings("WRDS_PASSWORD")
+    if password:
+        options["password"] = password
+
+    def connect():
+        try:
+            connection = driver.connect(**options)
+        except driver.OperationalError as exc:
+            if "password" in options or "no password supplied" not in str(exc).lower():
+                raise
+            if not sys.stdin.isatty():
+                raise SystemExit(
+                    "WRDS needs a password. Configure a PostgreSQL password file "
+                    "or WRDS_PASSWORD locally, or rerun in an interactive terminal."
+                ) from None
+            options["password"] = getpass.getpass("WRDS password: ")
+            connection = driver.connect(**options)
+        connection.set_session(readonly=True)
+        return connection
+
+    return connect
+
+
 def main():
     """Parse the request before any settings lookup or network connection."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -861,34 +914,15 @@ def main():
     destination = args.output or config("DATA_DIR") / "gkx-historical"
     if destination.exists():
         parser.error(f"choose an unused output directory: {destination}")
-    username = config("WRDS_USERNAME")
-    if not username or username.lower() == "your_wrds_username":
-        parser.error("configure your WRDS username")
     first = config("START_DATE")
     last = pd.Period(args.through or config("END_DATE"), freq="M")
     if last < pd.Period(first, freq="M"):
         parser.error("the snapshot cutoff precedes the first return month")
     if args.after and not pd.Period(first, "M") <= pd.Period(args.after, "M") < last:
         parser.error("--after must fall within the study period and before --through")
-    def _connect_wrds():
-        conn = psycopg2.connect(
-            host=WRDS_HOST,
-            port=WRDS_PORT,
-            dbname="wrds",
-            user=username,
-            sslmode="require",
-            connect_timeout=90,
-            keepalives=1,
-            keepalives_idle=30,
-            keepalives_interval=10,
-            keepalives_count=5,
-            application_name="FINM 32800 GKX replication",
-        )
-        conn.set_session(readonly=True)
-        return conn
-
+    connect_wrds = wrds_connector(config, psycopg2)
     print("Connecting to WRDS (90-second timeout; approve Duo if prompted)", flush=True)
-    connection = _connect_wrds()
+    connection = connect_wrds()
     try:
         connection = export_snapshot(
             connection,
@@ -896,7 +930,7 @@ def main():
             first,
             last,
             after=args.after,
-            connect_fn=_connect_wrds,
+            connect_fn=connect_wrds,
         )
     finally:
         try:

@@ -25,3 +25,15 @@ jobs:
         run: uv run --locked python -m doit
       - name: Validate the reviewed portfolio snapshot
         run: uv run --locked python -m doit verify_cost_publication
+
+  portability:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Check configuration, public inputs and reviewed numbers
+        run: uv run --locked --python 3.12 python -m pytest -q tests/test_gkx_reference.py tests/test_gkx_inputs.py tests/test_gkx_wrds_export.py

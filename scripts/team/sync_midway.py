@@ -65,20 +65,54 @@ def summarize(payload):
     }
 
 
+def login_settings(path):
+    """Read the two optional OpenSSH settings, including in the standard-library-only CLI."""
+    keys = ("MIDWAY_SSH", "MIDWAY_RUN")
+    values = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() in keys:
+                value = value.strip()
+                if len(value) > 1 and value[0] == value[-1] and value[0] in ("'", '"'):
+                    value = value[1:-1]
+                values[key.strip()] = value
+    return {k: os.environ.get(k, values.get(k, "")) for k in keys}
+
+
+def campaign_path(host, cfg):
+    """Resolve the SSH user locally, including User directives on VS Code aliases."""
+    if "@" in host:
+        user, _ = host.rsplit("@", 1)
+        if user:
+            return cfg["run"].format(base=cfg["base"].format(user=user))
+    result = subprocess.run(["ssh", "-G", "--", host], capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit(
+            result.stderr.strip() or "OpenSSH could not resolve the destination"
+        )
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key.lower() == "user" and value.strip():
+            base = cfg["base"].format(user=value.strip())
+            return cfg["run"].format(base=base)
+    raise ValueError("Set MIDWAY_RUN or pass --run with the full remote campaign path.")
+
+
 def main():
     cfg = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["gkx"][
         "midway_console"
     ]
-    base = cfg["base"].format(user=cfg["user"])
+    local = login_settings(ROOT / ".env")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--host",
-        default=cfg["user"] + "@" + cfg["host"],
+        default=local["MIDWAY_SSH"] or cfg["host"],
         help="OpenSSH destination or VS Code SSH alias",
     )
     p.add_argument(
         "--run",
-        default=cfg["run"].format(base=base),
+        default=local["MIDWAY_RUN"],
         help="Frozen campaign directory on the cluster",
     )
     p.add_argument("--output", type=Path, default=ROOT / "_output" / "midway-sync")
@@ -88,6 +122,8 @@ def main():
         help="Also download the most recent completed tables.zip for the same campaign",
     )
     a = p.parse_args()
+    if not a.run:
+        a.run = campaign_path(a.host, cfg)
     result = subprocess.run(
         ["ssh", "--", a.host, "python3 - " + shlex.quote(a.run)],
         input=REMOTE,

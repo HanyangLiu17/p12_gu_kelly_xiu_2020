@@ -7,6 +7,7 @@ import os
 import secrets
 import shlex
 import subprocess
+import sys
 import threading
 import time
 import tomllib
@@ -283,6 +284,13 @@ def options(argv=None):
 
 def main(argv=None):
     args = options(argv)
+    if not args.user:
+        args.user = os.environ.get("MIDWAY_USER", "")
+        if not args.user and sys.stdin.isatty():
+            args.user = input("Midway CNetID: ").strip()
+        if not args.user:
+            raise SystemExit("Supply your Midway CNetID with --user.")
+    args.wrds_user = args.wrds_user or os.environ.get("WRDS_USERNAME", "")
     base = args.base.format(user=args.user).rstrip("/")
     cfg = dict(
         host=args.host,

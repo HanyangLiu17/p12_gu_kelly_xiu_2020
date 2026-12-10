@@ -78,7 +78,7 @@ END_DATE = datetime.strptime("2016-12-31", "%Y-%m-%d")
 FIRST_OOS_YEAR = 1987
 ORIGINAL_END_YEAR = 2016
 COST_GRID_BPS = (0, 5, 10, 25, 50)
-defaults.update(START_DATE=START_DATE, END_DATE=END_DATE, WRDS_USERNAME="jiaruifeng")
+defaults.update(START_DATE=START_DATE, END_DATE=END_DATE, WRDS_USERNAME="")
 
 ## File paths
 def if_relative_make_abs(path):
@@ -126,22 +126,8 @@ def config(
             value = if_relative_make_abs(value)
         return value
 
-    if var_name in defaults:
-        value = defaults[var_name]
-        return cast(value) if cast is not None else value
-
-    # Preserve decouple's casting and error handling for a caller-provided default.
-    try:
-        return _config(var_name, default=default, cast=cast)
-    except Exception as e:
-        raise ValueError(
-            f"Configuration variable '{var_name}' is not defined. "
-            f"Please set it via:\n"
-            f"  1. Command line: --{var_name}=value\n"
-            f"  2. Environment variable: export {var_name}=value\n"
-            f"  3. .env file: {var_name}=value\n"
-            f"Original error: {e}"
-        ) from e
+    value = settings_py_defaults.get(var_name, default)
+    return cast(value) if cast is not None and value is not None else value
 
 
 def run_dirs(root=None):

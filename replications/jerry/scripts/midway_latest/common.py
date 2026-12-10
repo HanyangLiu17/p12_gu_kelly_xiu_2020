@@ -237,7 +237,7 @@ def initialize():
                 "profile": profile,
                 "created_host": socket.getfqdn(),
                 "python": sys.executable,
-                "wrds_user": os.getenv("WRDS_USER", "jiaruifeng"),
+                "wrds_user": os.getenv("WRDS_USER") or os.getenv("WRDS_USERNAME", ""),
                 "goyal_url": os.getenv("GKX_GOYAL_URL", ""),
                 "ops": {n: digest(RUN / "ops" / n) for n in OPS},
                 "source_head": origin["head"],

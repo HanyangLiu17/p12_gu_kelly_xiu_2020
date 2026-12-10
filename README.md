@@ -23,10 +23,26 @@ Run these commands at the repository root. Install **uv**, Python 3.12 and eithe
 | --- | --- | --- |
 | Rebuild the reviewed historical report, economic results and ChartBook | `uv run --locked --python 3.12 python -m doit review_site` | Uses the repository’s real 1987–2025 aggregate exhibits. PR 8 supplies revised full OLS. PR 7’s 12 cost portfolios use the audited monthly handoff. Output opens at `_output/reviewed-site/index.html`. |
 | Exercise both engines, selection, extension, PDF and site locally | `uv run --locked --python 3.12 python -m doit mode=fixture reproduce` | Fits all 13 models for each author over two synthetic forecast years. No WRDS or cluster account is required. |
-| Refit the original and update from data | `uv run --locked --python 3.12 python -m doit mode=historical end=2025-12 reproduce` | Obtains licensed inputs via the user's WRDS login and public sources, prepares one panel, runs 507 model-years per author and assembles the selected portfolios. |
+| Independently refit the released Ivonne specification and measure drift | `uv run --locked --python 3.12 python -m doit refit_reviewed` | Fits the 507 appendix model-years from an authorized panel or WRDS; writes all six tables, the fresh cost study, PDF, site and a cell-level comparison under `_output/gkx-reference-refit/`. |
+| Fit the two-engine combined historical estimate | `uv run --locked --python 3.12 python -m doit mode=historical end=2025-12 reproduce` | Obtains licensed inputs via the user's WRDS login and public sources, prepares one panel, runs 507 model-years per author and assembles the selected portfolios. |
 | Run the repository checks, offline two-engine demonstration and reviewed historical publication | `uv run --locked --python 3.12 python -m doit` | Runs both test suites and produces separately labeled historical and synthetic reports. |
 
-The first invocation installs the locked Python dependencies. Full retraining needs sufficient disk, RAM and runtime for the expanding panel, plus working WRDS and public-source access unless a prepared directory is supplied. Set `WRDS_USERNAME` and configure libpq authentication before a licensed pull. The historical command runs locally by default. Its completion time depends on the hardware, resource limits and data access. The group used both local/server compute and Midway. The instructor can use their own machine without access to a group member’s commercial server.
+The first invocation installs the locked Python dependencies. Full retraining needs sufficient disk, RAM and runtime for the expanding panel, plus working WRDS and public-source access unless a prepared directory is supplied. The historical command runs locally by default. Its completion time depends on the hardware, resource limits and data access. The group used both local/server compute and Midway. The instructor can use their own machine without access to a group member’s commercial server.
+
+### What the instructor can reproduce
+
+Start with `uv run --locked --python 3.12 python -m doit review_site`. The numerical sources are committed in `publication/p12/{original,update}/`. The task checks the six tables, coverage and Figure 5 data against the historical validation ledger, builds the transaction-cost analysis from the reviewed monthly portfolios and renders the LaTeX report and notebook site. Open `_output/gkx-reviewed/report.pdf`, `_output/reviewed-site/index.html` and `_output/gkx-reviewed/validation_audit.json`. The audit evaluates the saved paper targets, rules and tolerances. It records the 385 original-sample misses. Each period's return-calendar check uses an archived observation because this release omits the monthly filter counts. A fresh fit includes those counts.
+
+For an independent rebuild from stock-month observations, use `refit_reviewed`. It uses Ivonne's appendix specification, annual expanding training windows, zero/one binary features and unscaled neural-network macro inputs. To use the original authorized panel directly, run `uv run --locked --python 3.12 python -m doit prepared=/path/to/prepared refit_reviewed`. Keep the same output directory when resuming interrupted fits. The program verifies the cutoff and panel fingerprint, runs the same period-specific validation, and writes `refit_vs_reviewed.csv` with both values and their numerical difference for each cell. The update is compared with the released update. There are no paper targets for 2017–2025. Provider revisions, input vintages and numerical backends can affect fresh fits. The repository contains the reviewed aggregates; a full licensed teacher-machine refit still requires data access and compute.
+
+Use `mode=historical reproduce` to study the team's two-engine selections and the downstream costs from those selections. The checked-in historical tables come from the independent Ivonne run. The selected historical publication becomes available after a complete two-engine run. The audited PR 7 cost baseline uses the v3 monthly portfolio handoff; the refit and selection tasks recompute costs from their own resulting portfolios.
+
+### Optional local access settings
+
+The reviewed build and fixture use no credentials. For licensed or cluster jobs, copy `.env.example` to `.env` at the repository root (`Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in Bash). Shell variables override the local file. Keep `.env` private. The analysis dates live in `src/settings.py`.
+
+- **WRDS.** With a terminal attached the exporter asks for a missing username, tries PostgreSQL authentication, and asks for a hidden password if the server requests one. Approve any WRDS Duo request on your own device. For unattended jobs, set `WRDS_USERNAME` and use a PostgreSQL password file. Its entry is `wrds-pgdata.wharton.upenn.edu:9737:wrds:YOUR_USERNAME:YOUR_PASSWORD`. The default is `~/.pgpass` with mode 0600 on Unix or `%APPDATA%\postgresql\pgpass.conf` on Windows. `PGPASSFILE` selects a different absolute path. A locally stored `WRDS_PASSWORD` is also supported. An interactive password is held only for the current export.
+- **Midway.** The default build and local refit use your own machine. For the optional sync script, set `MIDWAY_SSH` to your OpenSSH alias or `your-cnetid@midway3.rcc.uchicago.edu`. Set `MIDWAY_RUN` when the campaign belongs to a teammate who has granted you access. OpenSSH handles the password, keys and Duo prompts in the terminal. A Slurm fit runs after logging into the cluster; `MIDWAY_ACCOUNT` and `MIDWAY_PARTITION` are optional defaults, and explicit PyDoit options take precedence.
 
 ### Where each task runs
 
@@ -51,7 +67,7 @@ Local concurrency defaults to one annual author worker. `parallel=2 jobs=4` perm
 uv run --locked --python 3.12 python -m doit mode=historical backend=slurm prepared=/path/to/prepared slurm_account=finm32800 slurm_partition=caslake slurm_memory=48G walltime=12:00:00 parallel=4 jobs=4 reproduce
 ```
 
-Choose resources for the actual cluster. To request a CUDA allocation, configure a GPU partition and pass `device=cuda slurm_gres=gpu:1`. With Slurm, `parallel` limits concurrent allocations per author. Local workers or Slurm arrays can resume verified shards. Follow the foreground log or use a second terminal.
+Choose resources for the actual cluster. To request a CUDA allocation, configure a GPU partition and pass `device=cuda slurm_gres=gpu:1`. With Slurm, `parallel` limits concurrent allocations per author. Local workers and Slurm arrays reuse shards after verifying their identity and file checksums. Passing `action=resume` retries missing, damaged or explicitly nonconverged fits. Follow the foreground log or use a second terminal.
 
 ```bash
 uv run --locked python scripts/team/unified_status.py _output/unified-historical --watch 30
@@ -90,7 +106,7 @@ Archived Table 5 zero-baseline values, Table 3 lag differences and Table 8 turno
 
 ### Course publication
 
-The root `dodo.py`, `chartbook.toml` and `pyproject.toml` define the run graph, dataframes/charts/notebooks and locked environment. CI runs the offline checks. The manual Pages workflow renders the reviewed aggregate publication by default. For a completed combined historical run, `stage_selected_publication` stages the aggregate inputs under `_output/selected-publication`. The group may review and commit those files as `publication/selected/`, then choose `selected` in the Pages workflow. This staging task copies aggregate report inputs only. Environments, raw stocks, annual forecasts and model weights remain local. The instructor grades the state of `main` 24 hours before the presentation. [Course rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
+The root `dodo.py`, `chartbook.toml` and `pyproject.toml` define the run graph, dataframes/charts/notebooks and locked environment. CI runs the offline checks. With Settings → Pages → Source set to GitHub Actions, a push to `main` builds and deploys the reviewed historical site. The workflow also supports manual dispatch. For a completed combined historical run, `stage_selected_publication` stages the aggregate inputs under `_output/selected-publication`. The group may review and commit those files as `publication/selected/`, then choose `selected` in the Pages workflow. This staging task copies aggregate report inputs only. Environments, raw stocks, annual forecasts and model weights remain local. The instructor grades the state of `main` 24 hours before the presentation. [Course rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
 
 ### Independent legacy entry points
 
@@ -110,7 +126,7 @@ nonlinear interactions among firm characteristics and macroeconomic conditions?
 | Table 4 and Figures 4 and 5 for predictor importance | Built from the original-sample annual fits (Figure 5 top-20 overlap: 15/20 pass; RF/GBRT binary hijacking resolved). Under unscaled empirical macro inputs (`GKX_NN_MACRO_SCALE=0`), NN1–NN5 concentrate Table 4 importance on `dp` and `ep`. |
 | Tables 7 and 8 and Figure 9 for portfolio performance | In the original sample, 475 of 528 Table 7 cells and 122 of 192 Table 8 cells fall within the specified tolerances. Table 8 reports return and turnover coverage for each strategy. |
 | Update through the latest common data month | The update uses the same full `appendix` profile (10-seed neural ensembles and Table A.5 grids) and ends in December 2025 (9/9 update checks pass). |
-| Report, data-tour notebook and ChartBook | Staged in `publication/p12/` and rendered into `docs/` (`docs/report.pdf`, `docs/index.html`, and executed `data_tour.zip` archives). |
+| Report, data-tour notebook and ChartBook | The reviewed command renders the aggregate inputs in `publication/p12/` to `_output/gkx-reviewed/report.pdf` and `_output/reviewed-site/index.html`, including executed data tours. |
 
 The initial replication dates are March 1957 through December 2016, with
 out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods.
@@ -204,8 +220,7 @@ Git. The fixture and public-input workflows run without data access credentials.
 
 ## Setup and run
 
-Install uv and Python 3.12. PDF and site builds require LaTeX with
-`latexmk` and `pdflatex` on PATH.
+Install uv and Python 3.12. PDF and site builds require a working TeX installation with `latexmk` and `pdflatex`, or Tectonic.
 
 ```bash
 uv sync --locked --python 3.12
@@ -240,6 +255,8 @@ Kenneth French and FRED monthly inputs. It records checksums and the latest
 consecutive month supported by the public sources in
 `_data/gkx-public/manifest.json`.
 
+When the FRED CSV endpoint is unavailable, the public-input task can obtain the same unadjusted CPI-U series directly from BLS (CUUR0000SA0). For the released evaluation months it can reuse the monthly USREC shading flags from the two Figure 9 CSVs. Only the calendar and shading flag are read. The manifest identifies each fallback and its checksum. A later cutoff requires recession coverage beyond this release.
+
 The historical workflow reads the authorized WRDS snapshot under
 `_data/gkx-historical-2025` by default. It expects six Parquet files.
 
@@ -252,8 +269,7 @@ The historical workflow reads the authorized WRDS snapshot under
 | `links.parquet` | Valid-date CCM link history between PERMNO and GVKEY |
 | `market.parquet` | Daily CRSP equal-weighted market returns, including distributions |
 
-When ready to authenticate, run the explicit WRDS exporter. It uses
-`WRDS_USERNAME` and libpq authentication through `~/.pgpass`. Use a new
+When ready to authenticate, run the explicit WRDS exporter. It uses the local access settings described above. Use a new
 snapshot destination when refreshing an export.
 
 ```bash
@@ -436,9 +452,7 @@ a teammate's PR. Everyone should understand the full pipeline.
 The graded version is `main` as it stands 24 hours before the final meeting.
 The final project must run from a clean clone following this README alone.
 
-The `Publish historical ChartBook` workflow for the reviewed appendix snapshot can be dispatched from GitHub
-Actions after Pages is configured to use Actions and the team has reviewed
-the publication inputs. To stage those inputs from a complete two-period
+The `Publish historical ChartBook` workflow deploys the reviewed appendix snapshot on pushes to `main` once Pages is configured to use GitHub Actions. It can also be dispatched manually. To stage those inputs from a complete two-period
 historical `appendix` run, stage in a new directory first; use the aggregate export command below and review
 the generated files before committing the publication package.
 
