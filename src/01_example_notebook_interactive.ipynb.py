@@ -18,6 +18,8 @@
 # This example comes from here: https://jupyterbook.org/en/stable/interactive/interactive.html
 
 # %%
+"""Demonstrate an interactive Plotly scatter plot with the iris dataset."""
+
 import plotly.express as px
 
 df = px.data.iris()

@@ -1,44 +1,22 @@
 # Step 7: Prepare the submission
 
-[All steps](../README.md) | [Progress summary](../../PROJECT_STATUS.md) | [Workflow](../../WORKFLOW.md)
+Build and inspect the reviewed PDF, executed data tours and ChartBook from a clean clone. Follow the [README setup](../../README.md#reproduce-the-project), then run:
 
-## Status and responsibility
+```bash
+uv run --locked --python 3.12 python -m doit review_site
+```
 
-- **Status:** Not recorded.
-- **Owner:** Not recorded.
-- **Reviewer:** Not recorded.
-- **Completion:** Not recorded; inspect the actual work before changing status.
-
-## Scope and acceptance
-
-**Work**
-
-Connect the stages through PyDoit to generate a LaTeX report and PDF, at least one executed notebook touring the cleaned data and analysis, and a ChartBook site published on GitHub Pages. Register dataframes, charts, and sources in ChartBook.
-
-Document the environment, data access, commands, hardware, and measured runtimes in the README. Follow these instructions from a clean clone to verify independent reproduction. Generate all report statistics from code.
-
-**Handoff**
-
-Code, tests, configuration, artifact manifests, the report, the notebook, and the published site, reviewed by a teammate and merged into main.
-
-- [ ] The pipeline and tests pass; GitHub Actions runs the relevant checks on pushes and pull requests.
-- [ ] Each member has authored at least one merged PR and reviewed a teammate's PR.
-- [ ] The final version is on main, and the repository link is emailed to the instructor at least 24 hours before the meeting.
-- [ ] All members understand the data, models, results, and extension and are prepared for individual questions.
-
-## Evidence and handoff record
-
-| Item | Recorded evidence |
+| Output | Where to verify |
 | --- | --- |
-| Input artifacts and versions | Pending |
-| Implementation branch/commit or reviewed PR | Pending |
-| Run/check command and environment | Pending |
-| Output artifacts and hashes | Pending |
-| Test/validation report | Pending |
-| Reviewer and review result | Pending |
+| Reviewed research report | `_output/gkx-reviewed/report.pdf` |
+| Data tours and ChartBook | `_output/reviewed-site/index.html` |
+| Historical validation | `_output/gkx-reviewed/validation_audit.json` |
+| Aggregate source and cost inputs | [Historical publication](../../publication/p12), [monthly handoff manifest](../../publication/p12/transaction_cost_inputs/manifest.json) |
 
-## Open issues and next action
+## Publication and submission checks
 
-To be recorded by the stage owner. Existing implementation may be on a development branch; link and inspect it before starting duplicate work.
+- [x] The reviewed PDF and ChartBook build succeeded in the [recorded Actions run](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/actions/runs/48614596577).
+- [ ] A repository admin selects GitHub Actions under **Settings → Pages**. Rerun [Publish historical ChartBook](../../.github/workflows/publish_chartbook.yml) on `main` and open the public site.
+- [ ] Confirm the presentation arrangements and submission with the team. The course grades the state of `main` 24 hours before the scheduled meeting. Follow the [course rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html) for the final handoff.
 
-[Submission requirements](../../WORKFLOW.md#course-requirements)
+See the [project status](../../PROJECT_STATUS.md) for the evidence across all seven steps.

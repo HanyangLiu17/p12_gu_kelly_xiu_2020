@@ -1,0 +1,18 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.7in]{geometry}
+% Every exhibit is already a PDF.
+\let\DoNotLoadEpstopdf\relax
+\usepackage{graphicx}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
+\pagestyle{plain}
+\begin{document}
+\section*{FINM 32800 / Project 12}
+{\LARGE Empirical Asset Pricing via Machine Learning}\par\medskip
+Ivonne Li, Sally Cheng, Henry Liu, and Jiarui Feng\par\bigskip
+%%GKX_COVER%%
+\section*{Reading the exhibits}
+Tables 1 and 3 evaluate individual forecasts. Figures 4 and 5 and Table 4 measure the change when predictors are removed. Table 5 aggregates forecasts using portfolio weights known at formation. Tables 7 and 8 and Figure 9 follow trading strategies through time. Coverage is measured before imputing missing inputs. The cost extension uses the original high-minus-low positions under the same weight and calendar conventions across scenarios.
+\par\medskip
+The companion files \texttt{validation.csv} and \texttt{forecast\_periods.csv} retain the audit thresholds and the results by evaluation period. Original-paper comparisons apply to January 1987 through December 2016. The sample update starts in January 2017 when all required sources have been verified.
+%%GKX_EXHIBITS%%
+\end{document}

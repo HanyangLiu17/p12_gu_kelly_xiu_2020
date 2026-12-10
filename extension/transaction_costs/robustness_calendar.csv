@@ -1,0 +1,3 @@
+period,common_months,known_all_flags_months,any_flat_months,all_nonflat_months,all_nonflat_with_nonflat_prior_months,first_all_nonflat_month,last_all_nonflat_month
+original,359,359,84,275,272,1987-02-28,2014-12-31
+update,108,108,96,12,11,2022-01-31,2022-12-31

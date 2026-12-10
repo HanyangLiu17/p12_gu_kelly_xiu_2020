@@ -1,0 +1,13 @@
+model,flag_status,n_months,known_months,flat_months
+ENet,flat_observed,468,468,36
+GBRT,flat_observed,468,468,48
+GLM,flat_observed,468,468,72
+NN1,never_flat,468,468,0
+NN2,never_flat,468,468,0
+NN3,never_flat,468,468,0
+NN4,never_flat,468,468,0
+NN5,never_flat,468,468,0
+OLS-3,never_flat,468,468,0
+PCR,never_flat,468,468,0
+PLS,flat_observed,468,468,84
+RF,never_flat,468,468,0

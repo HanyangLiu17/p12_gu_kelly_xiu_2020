@@ -1,3 +1,5 @@
+"""Test weighted statistics and quarterly date helpers."""
+
 import pandas as pd
 
 from misc_tools import (

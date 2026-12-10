@@ -1,15 +1,286 @@
 [project]
 name = "Empirical Asset Pricing via Machine Learning"
-description = "FINM 32800 P12: replication, sample update, and proposed data-availability stress tests. Initial scaffold; results pending."
+description = "FINM 32800 P12: point-in-time replication and out-of-sample update of Gu, Kelly and Xiu (2020)."
 maintainer = "Henry Liu"
 contributors = ["Ivonne Li", "Sally Cheng", "Henry Liu", "Jiarui Feng"]
 os_compatibility = ["Windows", "Linux", "macOS"]
 requires_chartbook = ">=0.4.0"
 
 [scripts]
-build = "doit"
+build = "doit reproduce"
+team_study = "doit team_study"
+team_collect = "doit team_collect"
 
-# Register project notebooks, dataframes, and charts when their build tasks exist.
-[notebooks]
-[dataframes]
-[charts]
+[notebooks.data_tour]
+name = "Cleaned data and forecasts"
+path = "data_tour.ipynb"
+
+[dataframes.forecast_accuracy]
+name = "Stock forecast accuracy"
+path = "table_01.csv"
+sources = ["CRSP returns and monthly GKX forecasts"]
+docs = "Stock forecast accuracy"
+
+[dataframes.forecast_comparisons]
+name = "Forecast comparison tests"
+path = "table_03.csv"
+sources = ["CRSP returns and monthly GKX forecasts"]
+docs = "Forecast comparison tests"
+
+[dataframes.macro_importance]
+name = "Macro predictor importance"
+path = "table_04.csv"
+sources = ["Welch–Goyal predictors and annual-model ablations"]
+docs = "Macro predictor importance"
+
+[dataframes.portfolio_accuracy]
+name = "Portfolio forecast accuracy"
+path = "table_05.csv"
+sources = ["CRSP, Compustat and Kenneth French"]
+docs = "Portfolio forecast accuracy"
+
+[dataframes.decile_performance]
+name = "Prediction-sorted portfolio returns"
+path = "table_07.csv"
+sources = ["CRSP returns and monthly GKX forecasts"]
+docs = "Prediction-sorted portfolio returns"
+
+[dataframes.portfolio_risk]
+name = "Portfolio risk and turnover"
+path = "table_08.csv"
+sources = ["CRSP returns and Kenneth French factor series"]
+docs = "Portfolio risk and turnover"
+
+[dataframes.transaction_costs]
+name = "Transaction-cost adjusted performance"
+path = "table_costs.csv"
+sources = ["CRSP returns, monthly GKX forecasts, and full two-way turnover"]
+docs = "Gross and net performance across 0-50 bps proportional trading costs and break-even costs"
+
+[dataframes.characteristic_importance]
+name = "Characteristic ablation shares"
+path = "figure_04_data.csv"
+sources = ["CRSP/Compustat panel and annual model fits"]
+docs = "Characteristic ablation shares"
+
+[dataframes.characteristic_ranks]
+name = "Characteristic importance ranks"
+path = "figure_05_data.csv"
+sources = ["CRSP/Compustat panel and annual model fits"]
+docs = "Characteristic importance ranks"
+
+[dataframes.cumulative_returns]
+name = "Cumulative returns"
+path = "figure_09.csv"
+sources = ["CRSP, Welch–Goyal and FRED"]
+docs = "Cumulative returns"
+
+[dataframes.annual_coverage]
+name = "Pre-imputation feature coverage"
+path = "coverage_yearly.csv"
+sources = ["CRSP and Compustat feature observations"]
+docs = "Pre-imputation feature coverage"
+
+[dataframes.decade_coverage]
+name = "Pre-imputation feature coverage by decade"
+path = "table_coverage.csv"
+sources = ["CRSP and Compustat feature observations"]
+docs = "Observed characteristic cells and eligible stock-month cells by decade and reporting frequency."
+
+[dataframes.validation]
+name = "Validation outcomes"
+path = "validation.csv"
+sources = ["GKX published benchmarks and Kenneth French and Welch–Goyal references"]
+docs = "Validation outcomes"
+
+[charts.figure_04]
+name = "Figure 4. The largest ablation effects show which signals each model relies on."
+path = "figure_04.html"
+dataframe = "characteristic_importance"
+docs = "Figure 4. The largest ablation effects show which signals each model relies on."
+
+[charts.figure_05]
+name = "Figure 5. Darker cells indicate higher average annual importance ranks."
+path = "figure_05.html"
+dataframe = "characteristic_ranks"
+docs = "Figure 5. Darker cells indicate higher average annual importance ranks."
+
+[charts.table_04_chart]
+name = "Table 4. Macro predictor importance"
+path = "table_04_chart.html"
+dataframe = "macro_importance"
+docs = "Grouped bars show each model's importance shares for the eight macro predictors."
+
+[charts.figure_09]
+name = "Figure 9. Cumulative log excess returns"
+path = "figure_09.html"
+dataframe = "cumulative_returns"
+docs = "Cumulative log excess returns for the highest and lowest value-weighted forecast deciles and the S&P 500 benchmark."
+
+[charts.figure_costs]
+name = "Extension Figure. Transaction-cost sensitivity"
+path = "figure_costs.html"
+dataframe = "transaction_costs"
+docs = "Net annualized Sharpe ratios across 0-50 bps and break-even trading costs by model."
+
+[charts.figure_coverage]
+name = "Annual pre-imputation coverage by reporting frequency reveals gaps in source history."
+path = "figure_coverage.html"
+dataframe = "annual_coverage"
+docs = "Annual pre-imputation coverage by reporting frequency reveals gaps in source history."
+
+# The unified extension builds a separate cross-period catalog.
+[notebooks.cost_tour]
+name = "Transaction costs: data and research tour"
+path = "cost_tour.ipynb"
+
+[dataframes.cost_baseline]
+name = "Monthly portfolio inputs"
+path = "cost_baseline.csv"
+sources = ["CRSP/Compustat and the reviewed GKX forecast-sorted long-short portfolios"]
+docs = "All models in Tables 7/8, monthly excess returns and total traded dollars; licensed raw data are not shared."
+
+[dataframes.cost_monthly]
+name = "Monthly net returns by fee"
+path = "cost_monthly.csv"
+sources = ["cost_baseline"]
+docs = "Fixed portfolios with cost drag per dollar of full two-way trading; flags identify common months."
+
+[dataframes.cost_summary]
+name = "Transaction-cost performance by model"
+path = "cost_summary.csv"
+sources = ["cost_monthly"]
+docs = "Mean returns, Sharpe, drawdown, cumulative return, ranks and absolute break-even fee."
+
+[dataframes.cost_paths]
+name = "Monthly wealth and drawdown"
+path = "cost_paths.csv"
+sources = ["cost_monthly"]
+docs = "Unit-capital excess-return wealth illustration, not a financing simulation."
+
+[dataframes.turnover_performance]
+name = "Model-family turnover and gross performance"
+path = "turnover_performance.csv"
+sources = ["cost_summary"]
+docs = "Matched model means and model-family classifications."
+
+[dataframes.turnover_return_association]
+name = "Turnover and gross return associations"
+path = "turnover_return_association.csv"
+sources = ["turnover_performance"]
+docs = "Pearson and rank correlations among model means; descriptive only."
+
+[dataframes.benchmark_comparison]
+name = "Incremental economic value vs OLS-3"
+path = "benchmark_comparison.csv"
+sources = ["cost_monthly", "cost_summary"]
+docs = "Relative net premiums, threshold classifications and paired HAC intervals."
+
+[dataframes.period_decomposition]
+name = "Change in net performance across samples"
+path = "period_decomposition.csv"
+sources = ["cost_summary"]
+docs = "Update minus original: gross mean change and trading-cost saving."
+
+[dataframes.flat_signal_diagnostic]
+name = "Flat forecast prevalence"
+path = "flat_signal_diagnostic.csv"
+sources = ["cost_baseline"]
+docs = "Counts of months without cross-sectional ranking information."
+
+[dataframes.flat_signal_performance]
+name = "Performance conditional on flat signals"
+path = "flat_signal_performance.csv"
+sources = ["cost_monthly"]
+docs = "Descriptive conditional means; no change to the strategy."
+
+[dataframes.robustness_model_status]
+name = "Flat-forecast robustness model selection"
+path = "robustness_model_status.csv"
+sources = ["cost_baseline"]
+docs = "Classify models across both periods; only complete known flags with zero flat months qualify for the fixed never-flat subset."
+
+[dataframes.robustness_summary]
+name = "Full and never-flat model comparisons"
+path = "robustness_summary.csv"
+sources = ["cost_summary", "robustness_model_status"]
+docs = "Positive gross and net returns, descriptive cross-model associations, NN depth and NN4 versus OLS-3 comparisons on the unchanged primary calendar."
+
+[dataframes.robustness_conditional]
+name = "Affected-model conditional performance"
+path = "robustness_conditional.csv"
+sources = ["cost_monthly", "robustness_model_status"]
+docs = "Fixed realized positions and transactions, including and excluding flat and transition months, matched to OLS-3 on the same selected dates."
+
+[dataframes.robustness_calendar]
+name = "Calendar attrition from excluding flat forecasts"
+path = "robustness_calendar.csv"
+sources = ["cost_baseline"]
+docs = "Counts of common months surviving an all-model forecast-flag filter; illustrates the market-window selection implied by dropping dates."
+
+[dataframes.average_cost_reconciliation]
+name = "Average-cost identity validation"
+path = "average_cost_reconciliation.csv"
+sources = ["cost_summary", "cost_monthly"]
+docs = "Independent mean-cost identity on the same observed calendar."
+
+[charts.extension_turnover_performance]
+name = "Model families, turnover and gross performance"
+path = "turnover_performance.html"
+dataframe = "turnover_performance"
+docs = "Model families, turnover and gross performance"
+
+[charts.extension_net_sharpe_sensitivity]
+name = "Net Sharpe under proportional transaction fees"
+path = "net_sharpe_sensitivity.html"
+dataframe = "cost_summary"
+docs = "Net Sharpe under proportional transaction fees"
+
+[charts.extension_relative_economic_value]
+name = "Incremental net mean vs the simple OLS-3 benchmark"
+path = "relative_economic_value.html"
+dataframe = "benchmark_comparison"
+docs = "Incremental net mean vs the simple OLS-3 benchmark"
+
+[charts.extension_period_decomposition]
+name = "Gross performance change and cost savings"
+path = "period_decomposition.html"
+dataframe = "period_decomposition"
+docs = "Gross performance change and cost savings"
+
+[charts.extension_cumulative_wealth]
+name = "Representative strategy wealth before and after costs"
+path = "cumulative_wealth.html"
+dataframe = "cost_paths"
+docs = "Representative strategy wealth before and after costs"
+
+[charts.extension_flat_signal_performance]
+name = "Trading in flat and informative signal months"
+path = "flat_signal_performance.html"
+dataframe = "flat_signal_performance"
+docs = "Trading in flat and informative signal months"
+
+
+[dataframes.model_year_selection]
+name = "Selected implementation by model and forecast year"
+path = "model_year_selection.csv"
+sources = ["Annual selection receipts on the common stock panel"]
+docs = "Source, selection rule and digest for every selected set of stock forecasts."
+
+[dataframes.forecast_candidates]
+name = "Forecast coverage and optimizer checks"
+path = "candidates.csv"
+sources = ["Jerry and Ivonne annual model fits"]
+docs = "Comparable forecast errors, candidate availability and reasons for fallback."
+
+[dataframes.comparison_to_paper]
+name = "Six exhibits across both authors and the published paper"
+path = "comparison_to_paper.csv"
+sources = ["GKX published tables", "Jerry, Ivonne and selected stock forecasts"]
+docs = "Aligned published cells, original and selected estimates, and differences in displayed units."
+
+[dataframes.stock_history_benchmark]
+name = "Individual stocks against their historical mean"
+path = "stock_history_benchmark.csv"
+sources = ["Dated stock excess returns and both annual forecasting engines"]
+docs = "Pooled accuracy on the observations with a strictly prior, security-specific historical mean."

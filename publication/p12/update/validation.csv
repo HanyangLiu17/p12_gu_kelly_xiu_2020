@@ -1,0 +1,10 @@
+check,observed,reference,tolerance,rule,difference,status
+Number of characteristics,94.0,94.0,0.0,absolute difference,0.0,pass
+Characteristics with some raw data,94.0,94.0,0.0,absolute difference,0.0,pass
+Return calendar gaps,0.0,0.0,0.0,absolute difference,0.0,pass
+S&P 500 return correlation,0.9999616487889595,0.99,0.05,minimum,0.009961648788959554,pass
+SMB return correlation,0.9957459191968704,0.99,0.05,minimum,0.005745919196870397,pass
+HML return correlation,0.9838906622570188,0.97,0.05,minimum,0.013890662257018849,pass
+RMW return correlation,0.9700428758621203,0.95,0.05,minimum,0.02004287586212039,pass
+CMA return correlation,0.9906846524288716,0.99,0.05,minimum,0.0006846524288716127,pass
+UMD return correlation,0.995796903689518,0.96,0.05,minimum,0.035796903689518045,pass

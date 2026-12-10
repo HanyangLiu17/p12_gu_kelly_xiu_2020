@@ -1,3 +1,5 @@
+"""Plot year-over-year changes in simulated quarterly inflation and real GDP."""
+
 from pathlib import Path
 
 import numpy as np

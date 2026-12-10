@@ -1,43 +1,12 @@
 # Step 2: Construct and validate features
 
-[All steps](../README.md) | [Progress summary](../../PROJECT_STATUS.md) | [Workflow](../../WORKFLOW.md)
+Construct a dated stock-month panel with 94 firm characteristics, eight macro predictors and industry indicators. Model-specific interactions use this panel.
 
-## Status and responsibility
+## Implementation and checks
 
-- **Status:** Not recorded.
-- **Owner:** Not recorded.
-- **Reviewer:** Not recorded.
-- **Completion:** Not recorded; inspect the actual work before changing status.
+- [Panel construction](../../src/gkx_panel.py) joins the stock and accounting observations and ranks the characteristics by month. [The accounting features](../../src/gkx_accounting_features.py) use information availability dates. [The market features](../../src/gkx_market_features.py) use dated return and trading inputs.
+- [Preparation](../../src/gkx_prepare.py) writes the ranked panel, source manifest and coverage exhibits. A new run should check stock-month uniqueness, date-valid links, accounting lags and coverage before fitting. [The common-data task](../../src/gkx_unified_data.py) verifies the prepared panel and records its fingerprint for both fitting engines.
 
-## Scope and acceptance
+## Recorded result and handoff
 
-**Work**
-
-Build a panel with one row per stock and formation month. Compute the 94 stock characteristics and add macro predictors, industry indicators, and interactions. Apply the paper's information-lag, linking, delisting-return, missing-value, and preprocessing conventions.
-
-Check stock-month uniqueness, characteristic formulas, return alignment, and information availability. Reconcile selected measures against independent sources or accounting identities, and examine filter losses and coverage over time.
-
-**Handoff**
-
-A fixed cleaned-panel version, a feature dictionary, a validation report, and at least one coverage/validation table and one coverage/validation figure. Captions explain the findings and their implications for confidence in the results.
-
-- [ ] Key validation checks run as tests with tolerances set before inspecting results.
-- [ ] Coverage changes, missingness, and filter losses have documented explanations.
-- [ ] The data version, feature order, and eligible training sample are fixed.
-
-## Evidence and handoff record
-
-| Item | Recorded evidence |
-| --- | --- |
-| Input artifacts and versions | Pending |
-| Implementation branch/commit or reviewed PR | Pending |
-| Run/check command and environment | Pending |
-| Output artifacts and hashes | Pending |
-| Test/validation report | Pending |
-| Reviewer and review result | Pending |
-
-## Open issues and next action
-
-To be recorded by the stage owner. Existing implementation may be on a development branch; link and inspect it before starting duplicate work.
-
-[Next: Step 3](../03_train_models/README.md)
+The reviewed release includes coverage [tables](../../publication/p12/original/table_coverage.csv) and [annual detail](../../publication/p12/original/coverage_yearly.csv), with a [coverage figure](../../publication/p12/original/figure_coverage.png) for the original sample and a [matching figure](../../publication/p12/update/figure_coverage.png) for the update. Some historical SIC definitions differ from the authors' public sample. Use a single verified panel and cutoff when handing inputs to [Step 3](../03_train_models/README.md).

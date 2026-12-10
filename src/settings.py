@@ -149,7 +149,7 @@ else:
 
 ## Dates
 defaults["START_DATE"] = datetime.strptime("1957-03-01", "%Y-%m-%d")
-defaults["END_DATE"] = datetime.strptime("2016-12-31", "%Y-%m-%d")
+defaults["END_DATE"] = datetime.strptime("2025-12-31", "%Y-%m-%d")
 
 
 ## File paths
@@ -205,48 +205,17 @@ def config(
         value = settings_py_defaults[var_name]
         return cast(value) if cast is not None else value
 
-    # 1. Command line arguments (highest priority)
-    if var_name in cli_vars and cli_vars[var_name] is not None:
-        value = cli_vars[var_name]
-        # Apply cast if provided
-        if cast is not None:
-            value = cast(value)
-        if "DIR" in var_name and convert_dir_vars_to_abs_path:
-            value = if_relative_make_abs(Path(value))
-        return value
-
-    # 2. Environment variables through decouple
-    # Use decouple but with a sentinel default to detect if it was found
-    env_sentinel = object()
-    env_value = _config(var_name, default=env_sentinel)
-    if env_value is not env_sentinel:
-        # Found in environment
-        if cast is not None:
-            env_value = cast(env_value)
-        if "DIR" in var_name and convert_dir_vars_to_abs_path:
-            env_value = if_relative_make_abs(Path(env_value))
-        return env_value
-
-    # 3. Settings.py defaults dictionary
-    if var_name in defaults:
-        default_value = defaults[var_name]
-        # If default_value is directly usable (not a dict with metadata)
-        if cast is not None:
-            default_value = cast(default_value)
-        return default_value
-
-    # 4. Use the default value provided in the local file. Error if not found
-    try:
-        return _config(var_name, default=default, cast=cast)
-    except Exception as e:
-        raise ValueError(
-            f"Configuration variable '{var_name}' is not defined. "
-            f"Please set it via:\n"
-            f"  1. Command line: --{var_name}=value\n"
-            f"  2. Environment variable: export {var_name}=value\n"
-            f"  3. .env file: {var_name}=value\n"
-            f"Original error: {e}"
-        ) from e
+    missing = object()
+    value = cli_vars.get(var_name, missing)
+    if value is missing:
+        value = _config(var_name, default=missing)
+    is_path = "DIR" in var_name and convert_dir_vars_to_abs_path
+    if value is missing or (is_path and value == ""):
+        value = settings_py_defaults.get(var_name, default)
+    if value is None:
+        return None
+    value = cast(value) if cast is not None else value
+    return if_relative_make_abs(Path(value)) if is_path else value
 
 
 def create_directories():

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Midway · GKX Research Console</title>
+    <link rel="stylesheet" href="/console.css" />
+    <script src="/console.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand"><b>GKX</b><span>Research console</span></div>
+      <nav aria-label="Main navigation">
+        <button data-nav="monitor" class="chosen">Cluster overview</button
+        ><button data-nav="experiments">Experiments</button
+        ><button data-nav="data">Data &amp; access</button>
+      </nav>
+      <div class="sidefoot">
+        <span class="dot"></span><span id="connection">Connecting</span
+        ><small id="build"></small>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <div>
+          <div class="location" id="location">Midway3</div>
+          <h1 id="title">Cluster overview</h1>
+        </div>
+        <div class="tools">
+          <small id="sync">Connecting to Midway</small
+          ><button id="refresh">Refresh</button>
+        </div>
+      </header>
+      <div id="message" role="status" hidden></div>
+      <section id="monitor" class="view">
+        <div class="stats">
+          <article>
+            <span>Running jobs</span><strong id="running">–</strong>
+          </article>
+          <article>
+            <span>Pending jobs</span><strong id="pending">–</strong>
+          </article>
+          <article>
+            <span>Allocated CPUs · your jobs</span><strong id="cpus">–</strong>
+          </article>
+          <article>
+            <span>Completed console trials</span
+            ><strong id="completed">–</strong>
+          </article>
+        </div>
+        <div class="twocol">
+          <section class="panel">
+            <h2>Partition capacity</h2>
+            <div id="partitions"></div>
+          </section>
+          <section class="panel">
+            <h2>Your allocation limits</h2>
+            <div id="limits"></div>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panelhead">
+            <h2>Slurm jobs</h2>
+            <div class="tabs">
+              <button id="live" aria-pressed="true">Live</button
+              ><button id="recent" aria-pressed="false">Last 7 days</button>
+            </div>
+          </div>
+          <div id="jobs" class="scroll"></div>
+        </section>
+        <section class="panel">
+          <h2>Campaigns</h2>
+          <div id="campaigns"></div>
+        </section>
+        <details class="panel">
+          <summary>Storage and association limits</summary>
+          <pre id="quota"></pre>
+          <pre id="assoc"></pre>
+        </details>
+      </section>
+      <section id="experiments" class="view" hidden>
+        <div class="split">
+          <section class="panel">
+            <h2>New experiment</h2>
+            <label>Prepared snapshot<select id="source"></select></label>
+            <div class="row">
+              <label>Model<select id="model"></select></label
+              ><label
+                >Profile<select id="profile">
+                  <option>midway</option>
+                  <option>strict</option>
+                </select></label
+              >
+            </div>
+            <label
+              >Batch scheduling<select id="mode">
+                <option value="defaults">
+                  Full default grid · one job per year
+                </option>
+                <option value="independent">
+                  Selected candidates · independent jobs
+                </option>
+                <option value="joint">
+                  Selected candidates · shared fit per year
+                </option>
+              </select></label
+            >
+            <label
+              >Forecast years<input id="years" placeholder="1987, 1990–1992"
+            /></label>
+            <div class="panelhead">
+              <h3>Candidate parameters</h3>
+              <small id="gridCount"></small>
+            </div>
+            <div id="candidates"></div>
+            <div class="pager">
+              <button id="prev">Previous</button><small id="page"></small
+              ><button id="next">Next</button>
+            </div>
+            <label
+              >Selected candidates · JSON<textarea
+                id="custom"
+                rows="5"
+                spellcheck="false"
+              >
+[]</textarea
+              >
+            </label>
+            <div class="submitrow">
+              <span id="batchCount"></span
+              ><button class="primary" id="submit">Queue trials</button>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>Trial details</h2>
+            <div id="details">
+              <p class="empty">
+                Select a trial to see its parameters, attempts and latest log.
+              </p>
+            </div>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panelhead">
+            <h2>Parameter performance</h2>
+            <div class="inputbar">
+              <label
+                >Forecast year<input
+                  id="compareYear"
+                  type="number"
+                  min="1900"
+                  max="2200" /></label
+              ><button id="compare">Compare fits</button>
+            </div>
+          </div>
+          <p class="note">
+            Lower validation MSE is better. Results are grouped by data and
+            methods where verified. Historical fits retain their original paths.
+          </p>
+          <div id="performance"></div>
+          <div class="pager" id="scorePager" hidden>
+            <button id="scorePrev">Previous scores</button
+            ><small id="scorePage"></small
+            ><button id="scoreNext">Next scores</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Console trials</h2>
+          <p class="note">
+            Pausing a running fit takes effect at its next saved checkpoint.
+          </p>
+          <div id="trials" class="scroll"></div>
+        </section>
+        <details class="panel" id="allocation">
+          <summary>Console scheduling policy</summary>
+          <p class="note">
+            Applies to future console submissions. Slurm enforces association,
+            partition and QoS limits. Set the in-flight cap to zero for
+            automatic dispatch.
+          </p>
+          <div class="policygrid">
+            <label
+              >Max in flight<input type="number" id="inflight" min="0" /></label
+            ><label
+              >Submissions per poll<input
+                type="number"
+                id="burst"
+                min="1" /></label
+            ><label
+              >Poll interval (seconds)<input
+                type="number"
+                id="poll"
+                min="15" /></label
+            ><label>Model class<select id="category"></select></label
+            ><label
+              >CPUs per job<input type="number" id="shapeCpu" min="1" /></label
+            ><label
+              >Memory (GiB)<input type="number" id="shapeMem" min="1" /></label
+            ><label
+              >Requested wall (hours)<input
+                type="number"
+                id="shapeHours"
+                min="1"
+            /></label>
+          </div>
+          <button id="setPolicy">Save scheduling policy</button>
+        </details>
+        <details class="panel">
+          <summary>Dispatcher log</summary>
+          <pre id="dispatcher"></pre>
+        </details>
+      </section>
+      <section id="data" class="view" hidden>
+        <div class="twocol">
+          <section class="panel">
+            <h2>Prepared snapshots</h2>
+            <div id="sources"></div>
+          </section>
+          <section class="panel">
+            <h2>Local storage</h2>
+            <p id="localdir" class="mono"></p>
+            <div id="locals"></div>
+            <output id="transfer"></output>
+          </section>
+        </div>
+        <section class="panel">
+          <h2>Refresh from WRDS</h2>
+          <p class="note">
+            Uses a separate campaign directory. A new name starts a new vintage.
+            Use its name again to reconnect.
+          </p>
+          <div class="inputbar">
+            <label
+              >Campaign name<input
+                id="campaignName"
+                placeholder="e.g. december-update" /></label
+            ><button id="fresh" class="primary">Start / reconnect</button
+            ><button id="wrds" disabled>Open WRDS terminal</button>
+          </div>
+          <pre id="attach" hidden></pre>
+        </section>
+        <section class="panel">
+          <div class="panelhead">
+            <h2>Data sources</h2>
+            <button id="reloadLineage">Read metadata</button>
+          </div>
+          <div id="lineage" class="scroll"></div>
+        </section>
+        <section id="snapDetails" class="panel" hidden>
+          <h2>Snapshot metadata</h2>
+          <div id="snapMeta" class="scroll"></div>
+        </section>
+        <section class="panel">
+          <h2>Discovered repositories</h2>
+          <div id="repos" class="scroll"></div>
+        </section>
+        <section class="panel">
+          <h2>Input directories and tmux sessions</h2>
+          <pre id="inventory"></pre>
+        </section>
+      </section>
+      <details id="diagnostics" hidden class="panel">
+        <summary>Unavailable data</summary>
+        <pre id="warnings"></pre>
+      </details>
+    </main>
+  </body>
+</html>

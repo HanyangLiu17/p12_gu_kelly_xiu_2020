@@ -1,43 +1,12 @@
 # Step 3: Train models
 
-[All steps](../README.md) | [Progress summary](../../PROJECT_STATUS.md) | [Workflow](../../WORKFLOW.md)
+Estimate full OLS, OLS-3, PLS, PCR, ENet, GLM, RF, GBRT and NN1–NN5 on expanding historical windows. Use dated validation windows and refit annually. Preserve the selected settings and run metadata with each model-year.
 
-## Status and responsibility
+## Implementation and checks
 
-- **Status:** Not recorded.
-- **Owner:** Not recorded.
-- **Reviewer:** Not recorded.
-- **Completion:** Not recorded; inspect the actual work before changing status.
+- [Training](../../src/gkx_training.py) and [the model library](../../src/gkx_models.py) implement the independent appendix workflow. The reviewed specification uses ten-seed neural ensembles, the appendix tuning grids and unscaled macro inputs for the neural models.
+- [The integrated fit task](../../src/gkx_unified_fit.py) supports Ivonne's and Jiarui's engines on a common panel. For a fresh run, record the panel fingerprint, forecast year, model settings and training status. Retain resumable artifacts in authorized storage.
 
-## Scope and acceptance
+## Recorded result and handoff
 
-**Work**
-
-Follow the paper's chronological training, validation, and testing design. Fit OLS, penalized linear models, dimension-reduction models, random forests, boosted trees, and neural networks; select parameters using validation data. The original out-of-sample evaluation period is 1987-2016; report the update separately.
-
-Split Midway jobs by forecast year and model. Record resources, runtime, and job status; diagnose failed or timed-out jobs before resuming them. Document any computational reductions and their effects.
-
-**Handoff**
-
-Model checkpoints, fitted preprocessing rules, parameter-selection records, random seeds, software and code versions, training and validation dates, completion records, and file hashes.
-
-- [ ] Test-period realized returns were not used for training or parameter selection.
-- [ ] Every required model-year fit has a verifiable completion record.
-- [ ] Deviations from the paper and the computational scope are documented.
-
-## Evidence and handoff record
-
-| Item | Recorded evidence |
-| --- | --- |
-| Input artifacts and versions | Pending |
-| Implementation branch/commit or reviewed PR | Pending |
-| Run/check command and environment | Pending |
-| Output artifacts and hashes | Pending |
-| Test/validation report | Pending |
-| Reviewer and review result | Pending |
-
-## Open issues and next action
-
-To be recorded by the stage owner. Existing implementation may be on a development branch; link and inspect it before starting duplicate work.
-
-[Next: Step 4](../04_generate_forecasts/README.md)
+The reviewed run covers 507 model-years: 390 for 1987–2016 and 117 for 2017–2025. The [original](../../publication/p12/original/table_01.csv) and [update](../../publication/p12/update/table_01.csv) Table 1 files contain scores for all 13 methods. The two-engine historical workflow is an optional new analysis. Use the released forecast scores and portfolio aggregates for the reviewed report, or pass the annual model outputs to [Step 4](../04_generate_forecasts/README.md) after a fresh fit.
