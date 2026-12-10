@@ -104,9 +104,9 @@ nonlinear interactions among firm characteristics and macroeconomic conditions?
 | Deliverable | Status |
 | --- | --- |
 | Point-in-time panel with 94 stock characteristics, eight macro predictors, industry dummies and interactions | Built for both periods from WRDS v3 (with CRSP CIZ terminal delisting returns and `binary_mode="zero_one"`; median Spearman 0.996 across 78 author `datashare.zip` features). Historical SIC definitions still differ slightly from the authors' public sample. |
-| Tables 1, 3 and 5 for stock- and portfolio-level forecasts | Built from all 390 original-sample full `appendix` forecasts (Table 1: 12/12 regularized/ML models pass on both `all` and `bottom_1000`). `validation.csv` records all 1,295 checks (893 pass, 0 missing). |
+| Tables 1, 3 and 5 for stock- and portfolio-level forecasts | Built from all 390 original-sample `appendix` model-years. All 13 Table 1 models fall within the specified tolerance for `all` and `bottom_1000`. The full historical check ledger is in `publication/p12/original/validation.csv`. |
 | Table 4 and Figures 4 and 5 for predictor importance | Built from the original-sample annual fits (Figure 5 top-20 overlap: 15/20 pass; RF/GBRT binary hijacking resolved). Under unscaled empirical macro inputs (`GKX_NN_MACRO_SCALE=0`), NN1–NN5 concentrate Table 4 importance on `dp` and `ep`. |
-| Tables 7 and 8 and Figure 9 for portfolio performance | Built from the original-sample forecasts (Table 7: 475/528 = 90.0% pass; Table 8: 120/192 = 62.5% pass, reporting return and turnover coverage for each strategy). |
+| Tables 7 and 8 and Figure 9 for portfolio performance | In the original sample, 475 of 528 Table 7 cells and 122 of 192 Table 8 cells fall within the specified tolerances. Table 8 reports return and turnover coverage for each strategy. |
 | Update through the latest common data month | The update uses the same full `appendix` profile (10-seed neural ensembles and Table A.5 grids) and ends in December 2025 (9/9 update checks pass). |
 | Report, data-tour notebook and ChartBook | Staged in `publication/p12/` and rendered into `docs/` (`docs/report.pdf`, `docs/index.html`, and executed `data_tour.zip` archives). |
 
