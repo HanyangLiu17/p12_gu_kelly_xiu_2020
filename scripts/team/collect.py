@@ -332,6 +332,11 @@ def collect(ivonne, jerry_input, output, handoff=None, status=None, costs=None):
             synthetic = jmeta.get("fixture", False)
             if synthetic == (im["sample"] == "Historical sample"):
                 raise ValueError("Mixed synthetic and historical inputs")
+            if synthetic and (jerry_input.parent / "fixture_replay.json").is_file():
+                shutil.copyfile(
+                    jerry_input.parent / "fixture_replay.json",
+                    j / "fixture_replay.json",
+                )
             jtabs = []
             for period, src in (
                 [("fixture", jerry_input)]

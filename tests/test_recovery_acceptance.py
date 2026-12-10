@@ -149,3 +149,80 @@ def test_report_timeout_retries_but_running_and_ambiguous_receipts_hold(
     assert read(tmp_path / "report-submission.json")["job"] == "124"
     assert not report_phase(tmp_path, tmp_path, rows)
     assert calls == ["sacct", "sbatch", "sacct"]
+
+
+def test_ridge_matches_direct_penalized_least_squares():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "ridge_comparison", ROOT / "extension/jerry_ridge/compare.py"
+    )
+    ext = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ext)
+    rng = np.random.default_rng(32800)
+    x = rng.normal(size=(40, 5))
+    x[:, 4] = x[:, 2]
+    y = rng.normal(size=40) + 7
+    xc, yc = x - x.mean(0), y - y.mean()
+    beta, intercept = ext.ridge_path(xc.T @ xc, xc.T @ yc, x.mean(0), y.mean(), len(y))
+    for i, lam in enumerate(ext.PENALTIES):
+        expected = np.linalg.solve(
+            xc.T @ xc + len(y) * lam * np.eye(x.shape[1]), xc.T @ yc
+        )
+        np.testing.assert_allclose(beta[:, i], expected, rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(
+            x @ beta[:, i] + intercept[i], yc.mean() + y.mean() + xc @ expected
+        )
+
+
+class _ConstantDesign:
+    width = 1
+    characteristics = ("size",)
+    macros = industries = ()
+
+    def matrix(self, frame):
+        return np.ones((len(frame), 1))
+
+
+class _ConstantFit:
+    def predict(self, x):
+        return np.zeros(len(x))
+
+
+def test_ols_empty_importance_survives_checkpoint_replay(tmp_path):
+    import pickle
+    import pandas as pd
+    from verify_fit import replay
+
+    dates = pd.to_datetime(["2003-01-31", "2003-02-28"])
+    panel = pd.DataFrame(
+        {"target_date": dates, "permno": [1, 1], "excess_return": [0.1, -0.2]}
+    )
+    for model in ("OLS", "OLS-3"):
+        meta = dict(
+            year=2003,
+            model=model,
+            profile="midway",
+            debug=False,
+            train_months=["1990-01", "1999-12"],
+            validation_months=["2000-01", "2002-12"],
+            test_months=["2003-01", "2003-02"],
+            train_rows=10,
+            validation_rows=4,
+            test_rows=2,
+            features=1,
+            characteristics=["size"],
+            macros=[],
+            sic2=[],
+            validation_scores=[{"params": {}, "validation_mse": 0.01}],
+            selected={},
+        )
+        atomic(tmp_path / "fit.json", meta)
+        (tmp_path / "checkpoint.pkl").write_bytes(
+            pickle.dumps((_ConstantDesign(), _ConstantFit(), meta))
+        )
+        pd.DataFrame(
+            {"date": dates, "permno": [1, 1], "model": model, "prediction": 0.0}
+        ).to_csv(tmp_path / "predictions.csv", index=False)
+        (tmp_path / "importance.csv").write_text("year,model,kind,variable,delta_r2\n")
+        assert replay(tmp_path, panel, 2003, model, "midway")["rows"] == 2

@@ -23,6 +23,7 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 | `team_study` | Both independent studies and the extension from Ivonne's output | One directory containing `ivonne/`, `jerry/`, `transaction_costs/`, `comparison/`, an index and a ChartBook manifest |
 | `team_collect` | Ivonne's reviewed exhibits, Jerry's exported or final tables, and the pinned cost run | Same directory layout, using existing historical estimates |
 | `team_report` | Same verified inputs as `team_collect` | One LaTeX PDF with the original sample, update, cost extension and an independent Table 1 appendix |
+| `jerry_ridge` (optional) | Jerry’s independent annual panel and validation dates | [Two ridge specifications and paired benchmark scores](extension/jerry_ridge/README.md), in a separate directory |
 | `review_report` | Reviewed historical aggregates and the cost extension | Course LaTeX PDF, with original and update coverage |
 
 From a clean clone, run the course workflow with Python 3.12 and uv. The default fits both offline fixtures, runs both test suites and builds their shared output. The fixture studies use different generated securities and dates.

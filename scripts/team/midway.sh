@@ -13,6 +13,11 @@ case "${1:-status}" in
     if [[ "${1:-status}" == watch ]]; then options+=(--watch "${2:-60}"); fi
     exec "$py" -u "$team/campaign.py" "$run" --repair "$repair" "${options[@]}"
     ;;
+  audit)
+    cd "$checkout"
+    mkdir -p "$repair"
+    exec sbatch --output "$repair/replay-%j.log" "$team/inspect.sbatch" "$run" "$repair"
+    ;;
   plan) exec "$py" "$team/submit.py" "$run" "$repair" ;;
   start)
     mkdir -p "$repair"
@@ -58,5 +63,5 @@ PY
     echo "Supervisor: $repair/supervisor.log"
     echo "Verified reports: $repair/report-verified.json"
     ;;
-  *) echo "Usage: bash scripts/team/midway.sh [status|watch [seconds]|plan|start]" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/team/midway.sh [status|watch [seconds]|plan|start|audit]" >&2; exit 2 ;;
 esac

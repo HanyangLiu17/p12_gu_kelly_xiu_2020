@@ -631,6 +631,11 @@ def task_jerry_study():
                 check=True,
             )
 
+            subprocess.run(
+                [*jerry_python(), str(TEAM / "fixture_replay.py"), str(JERRY_WORK)],
+                check=True,
+            )
+
         action = run_fixture
     elif JERRY_RUN and JERRY_REPAIR:
 
@@ -753,3 +758,32 @@ def task_team_report():
         render(team, IVONNE_RESULTS, dest, COST_BPS)
 
     return {"task_dep": ["team_collect"], "actions": [build], "verbosity": 2}
+
+
+def task_jerry_ridge():
+    """Compare two ridge specifications on one Jerry holdout, outside the paper's model grid."""
+
+    def compare_models():
+        script = ROOT / "extension/jerry_ridge/compare.py"
+        destination = Path(
+            get_var("ridge_output", config("OUTPUT_DIR") / "jerry-ridge")
+        ).resolve()
+        if MODE == "fixture":
+            cmd = [*jerry_python(), str(script), "--fixture-root", str(JERRY_WORK)]
+        else:
+            year = get_var("ridge_year")
+            if not JERRY_RUN or not year:
+                raise ValueError(
+                    "Set jerry_run and ridge_year for this historical extension"
+                )
+            python = (Path(JERRY_RUN) / "python.path").read_text().strip()
+            cmd = [python, str(script), "--run", JERRY_RUN, "--year", str(year)]
+            if JERRY_REPAIR:
+                cmd.extend(["--repair", JERRY_REPAIR])
+        subprocess.run([*cmd, "--output", str(destination)], check=True)
+
+    return {
+        "task_dep": ["jerry_study"] if MODE == "fixture" else [],
+        "actions": [compare_models],
+        "verbosity": 2,
+    }

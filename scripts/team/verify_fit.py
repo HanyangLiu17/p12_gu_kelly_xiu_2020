@@ -84,7 +84,9 @@ def replay(folder, panel, year, name, profile, historical=True):
     if (
         len(imp) != len(expected)
         or set(zip(imp.kind, imp.variable)) != expected
-        or not np.isfinite(imp.delta_r2).all()
+        or not np.isfinite(
+            pd.to_numeric(imp.delta_r2, errors="raise").to_numpy(dtype="f8")
+        ).all()
         or not imp.model.eq(name).all()
         or not imp.year.eq(year).all()
     ):
