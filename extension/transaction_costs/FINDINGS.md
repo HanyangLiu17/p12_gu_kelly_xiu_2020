@@ -10,6 +10,8 @@ The fee per unit of reference capital is the fee rate times purchases plus sales
 
 ## Turnover and complexity
 
+**Model complexity alone does not determine turnover; the stability of forecast rankings also matters.** Deeper networks do not consistently trade more. When stocks move into or out of the extreme deciles, portfolios must rebalance, even if the model architecture stays fixed. Weight changes and portfolio drift contribute to trading as well. The within-family evidence motivates ranking stability as a mechanism to investigate.
+
 For original VW, the Pearson and Spearman correlations between mean gross return and full turnover are 0.39 and 0.15. These are descriptive, across 12 strategies.
 
 Original OLS-3 trades 119.6 percent of reference capital per month; the neural-network range is 266.5 to 287.6 percent. Within-network turnover is not monotonic across the available depths. Different model families have no single comparable complexity scale.
@@ -38,6 +40,8 @@ Each point is a model; correlations are descriptive across models.
 
 ## Net-of-cost performance
 
+**The economic gains from return prediction are much less resilient to trading costs in the update.** At 50 bps, positive mean VW net returns fall from 7 strategies in the original period to 2 in the update. A large gross premium gives a strategy room to absorb trading costs, while a small premium leaves little margin. EW results are generally worth comparing alongside VW because equal weighting increases exposure to smaller firms, for which a common proportional fee can be an optimistic approximation.
+
 In original VW, 12 of 12 scored strategies have positive mean gross returns, versus 7 at 50 bps.
 
 In original EW, 12 of 12 scored strategies have positive mean gross returns, versus 12 at 50 bps.
@@ -50,9 +54,9 @@ For original VW NN4 at 25 bps the net mean is 1.821 percent per month and the ne
 
 For update VW NN4 at 25 bps the net mean is 0.524 percent per month and the net annualized Sharpe is 0.295. The arithmetic-mean absolute break-even fee is 45.09 bps.
 
-At 50 bps, NN1 has the highest observed VW net Sharpe in original (0.744). This is a realized scenario ranking, not an ex ante model selection rule.
+At 50 bps, NN1 has the highest realized VW net Sharpe in original (0.744).
 
-At 50 bps, GLM+H has the highest observed VW net Sharpe in update (0.077). This is a realized scenario ranking, not an ex ante model selection rule.
+At 50 bps, GLM+H has the highest realized VW net Sharpe in update (0.077). Its ranking warrants caution because of the flat-signal months discussed below.
 
 | Model | Orig net 25 | Orig net 50 | Orig SR 25 | Orig BE | Upda net 25 | Upda net 50 | Upda SR 25 | Upda BE |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -74,17 +78,19 @@ Annualized net Sharpe by model and fee on the matched monthly calendar.
 
 ## Incremental economic value
 
+**A higher-cost model can still add economic value relative to a simple benchmark.** At 25 bps, NN4 earns an incremental 1.198 and 1.264 pp/month against OLS-3 in the original and updated periods. Its relative crossing measures the fee at which those two net means are equal; absolute break-even measures when the strategy's own mean falls to zero. Together they illuminate the choice between models and the decision to trade at all.
+
 In original VW, NN4's gross premium relative to OLS-3 is 1.590 pp/month for 156.5 percent extra traded capital. At 25 bps, extra fees consume 0.391 pp, leaving 1.198 pp of net premium (paired interval: [0.339, 2.057] pp).
 
-On arithmetic mean differences, NN4's relative lead would disappear at 101.55 bps in original. The relative crossing is distinct from the fee at which NN4 itself breaks even.
+NN4 and OLS-3 would earn the same arithmetic mean net return at 101.55 bps in original.
 
 In update VW, NN4's gross premium relative to OLS-3 is 1.594 pp/month for 131.8 percent extra traded capital. At 25 bps, extra fees consume 0.329 pp, leaving 1.264 pp of net premium (paired interval: [0.327, 2.202] pp).
 
-On arithmetic mean differences, NN4's relative lead would disappear at 120.93 bps in update. The relative crossing is distinct from the fee at which NN4 itself breaks even.
+NN4 and OLS-3 would earn the same arithmetic mean net return at 120.93 bps in update.
 
-The opposite case also occurs: in update, PCR starts behind OLS-3 but trades less; at 54.23 bps the mean-return lead changes in its favor. This is a relative crossing, not the cost it can profitably afford.
+In update, PCR starts behind OLS-3 but trades less, so its mean-return advantage emerges at fees above 54.23 bps.
 
-At 50 bps in update, NN4's mean net return is negative (-0.128 percent), but its relative lead remains positive (0.935 pp). Relative outperformance is not absolute profitability.
+At 50 bps in update, NN4 earns -0.128 percent per month in net terms while still outperforming OLS-3 by 0.935 pp.
 
 | Model | Orig gross adv. | Orig extra turn. | Orig net adv. | Orig cross | Upda gross adv. | Upda extra turn. | Upda net adv. | Upda cross |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -106,31 +112,37 @@ Monthly net-return advantages over OLS-3 with descriptive paired HAC intervals.
 
 ## Changes over time
 
-At 25 bps, NN4's VW mean net return changes by -1.296 pp/month in the update: -1.335 pp of gross-return change and 0.038 pp of cost savings. This isolates changes in gross return and trading intensity, without establishing why the signal changed.
+**The deterioration in NN4's economic value is driven by weaker gross returns rather than higher turnover.** Its lower trading intensity actually offsets a small part of the gross-return decline. Improving execution alone would therefore recover only part of the lost economic value. The underlying source of the weaker gross spread remains an open question for further research.
 
-Across VW models, 11 of 12 scored strategies have lower average net returns in the update at this same fee. The transfer from gross to net depends on how trading intensity also changes.
+At 25 bps, NN4's VW mean net return changes by -1.296 pp/month in the update: -1.335 pp of gross-return change and 0.038 pp of cost savings.
+
+Across VW models, 11 of 12 scored strategies have lower average net returns in the update at this same fee.
 
 ![Update minus original mean net return equals gross return change plus savings in trading costs.](period_decomposition.png)
 Update minus original mean net return equals gross return change plus savings in trading costs.
 
-## Path risk and forecast ties
+## Path risk
 
-At 25 bps, original NN4's simple maximum drawdown is 37.8 percent, versus 29.9 percent at zero cost. Whole-window wealth and drawdown require a valid uninterrupted path.
+**Implementation costs can amplify drawdowns as well as reduce average returns.** We therefore evaluate the monthly net-return path alongside mean returns and Sharpe ratios.
 
-At 25 bps, update NN4's simple maximum drawdown is 42.3 percent, versus 34.9 percent at zero cost. Whole-window wealth and drawdown require a valid uninterrupted path.
+At 25 bps, original NN4's simple maximum drawdown is 37.8 percent, versus 29.9 percent at zero cost.
 
-GLM in update VW trades 33.4 percent on average over 48 flat months, versus 317.2 percent over 60 nonflat months. Low turnover need not imply a stable informative forecast.
+At 25 bps, update NN4's simple maximum drawdown is 42.3 percent, versus 34.9 percent at zero cost.
 
 ![Illustrative unit-capital compounding for four paper-selected models at zero and a positive fee.](cumulative_wealth.png)
 Illustrative unit-capital compounding for four paper-selected models at zero and a positive fee.
 
 ## Interpretation and limitations
 
-When every forecast is identical, the existing portfolio code breaks ties deterministically. The main comparison retains these observations to preserve the stated strategy; a tie-broken spread does not identify predictive skill. The conditional comparison does not simulate changing the portfolio to cash.
+A flat signal means all eligible stocks receive the same forecast for a month. The portfolio implementation then sorts ties by PERMNO. Its resulting returns reflect this tie-breaking convention rather than cross-sectional forecast information.
+
+In update VW, GLM trades 33.4 percent on average over 48 flat months versus 317.2 percent over 60 nonflat months. Group-lasso shrinkage can produce a constant prediction, although the frequency of flat months in this replication merits caution. We retain the common calendar; GLM's cost ranking should be interpreted in light of this portfolio convention.
+
+At 50 bps, the corresponding mean monthly net returns are -0.100 percent for flat months and 0.286 percent for nonflat months. These conditional estimates describe realized returns under the existing trades.
 
 This proportional fixed-trade experiment does not estimate heterogeneous spreads, market impact, short borrowing, financing costs, or capacity. Equal weighting can be especially exposed to small-stock frictions. Paired intervals use monthly net differences and a fixed HAC lag specification; they are pointwise, descriptive and not adjusted for multiple comparisons. The smaller update sample and replication approximation choices limit interpretation.
 
-The investment decision has two distinct hurdles: generating a positive net premium on its own and adding value relative to a feasible benchmark. Cost thresholds beyond the reported fee grid are algebraic extrapolations under fixed trades, not new backtests. The stress test allows researchers to evaluate both hurdles without changing forecasts or claiming implementable profits.
+The investment decision has two distinct hurdles: generating a positive net premium on its own and adding value relative to a feasible benchmark. Thresholds beyond the reported fee grid are algebraic extrapolations under fixed trades.
 
 ![Trading volume conditional on whether all forecasts are identical; labels show month counts.](flat_signal_performance.png)
 Trading volume conditional on whether all forecasts are identical; labels show month counts.

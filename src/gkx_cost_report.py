@@ -648,7 +648,7 @@ def _research_text(tables, metadata, middle, high):
             )
             if b.relative_status == "advantage_erodes":
                 incremental.append(
-                    f"On arithmetic mean differences, NN4's relative lead would disappear at {_fmt(b.relative_break_even_bps,2)} bps in {period}. The relative crossing is distinct from the fee at which NN4 itself breaks even."
+                    f"NN4 and OLS-3 would earn the same arithmetic mean net return at {_fmt(b.relative_break_even_bps,2)} bps in {period}."
                 )
         emerging = _cell(bench, period, "VW")
         emerging = emerging.loc[
@@ -658,27 +658,27 @@ def _research_text(tables, metadata, middle, high):
         if len(emerging):
             example = emerging.sort_values("relative_break_even_bps").iloc[0]
             incremental.append(
-                f"The opposite case also occurs: in {period}, {_label(example.model)} starts behind OLS-3 but trades less; at {_fmt(example.relative_break_even_bps,2)} bps the mean-return lead changes in its favor. This is a relative crossing, not the cost it can profitably afford."
+                f"In {period}, {_label(example.model)} starts behind OLS-3 but trades less, so its mean-return advantage emerges at fees above {_fmt(example.relative_break_even_bps,2)} bps."
             )
         a = _row(summary, period=period, weighting="VW", model="NN4", cost_bps=high)
         b = _row(bench, period=period, weighting="VW", model="NN4", cost_bps=high)
         if a is not None and b is not None and a.mean_net < 0 and b.net_premium > 0:
             incremental.append(
-                f"At {high:g} bps in {period}, NN4's mean net return is negative ({_fmt(a.mean_net,3,100)} percent), but its relative lead remains positive ({_fmt(b.net_premium,3,100)} pp). Relative outperformance is not absolute profitability."
+                f"At {high:g} bps in {period}, NN4 earns {_fmt(a.mean_net,3,100)} percent per month in net terms while still outperforming OLS-3 by {_fmt(b.net_premium,3,100)} pp."
             )
     changes = []
     if len(decomp):
         a = _row(decomp, weighting="VW", model="NN4", cost_bps=middle)
         if a is not None:
             changes.append(
-                f"At {middle:g} bps, NN4's VW mean net return changes by {_fmt(a.net_change,3,100)} pp/month in the update: {_fmt(a.gross_change,3,100)} pp of gross-return change and {_fmt(a.cost_savings,3,100)} pp of cost savings. This isolates changes in gross return and trading intensity, without establishing why the signal changed."
+                f"At {middle:g} bps, NN4's VW mean net return changes by {_fmt(a.net_change,3,100)} pp/month in the update: {_fmt(a.gross_change,3,100)} pp of gross-return change and {_fmt(a.cost_savings,3,100)} pp of cost savings."
             )
         rows = decomp.loc[decomp.weighting.eq("VW") & decomp.cost_bps.eq(middle)]
         n = int(rows.net_change.notna().sum())
         worse = int(rows.net_change.lt(0).sum())
         if n:
             changes.append(
-                f"Across VW models, {worse} of {n} scored strategies have lower average net returns in the update at this same fee. The transfer from gross to net depends on how trading intensity also changes."
+                f"Across VW models, {worse} of {n} scored strategies have lower average net returns in the update at this same fee."
             )
     risk = []
     for period in periods:
@@ -686,19 +686,27 @@ def _research_text(tables, metadata, middle, high):
         b = _row(summary, period=period, weighting="VW", model="NN4", cost_bps=0)
         if a is not None and b is not None:
             risk.append(
-                f"At {middle:g} bps, {period} NN4's simple maximum drawdown is {_fmt(a.max_drawdown,1,100)} percent, versus {_fmt(b.max_drawdown,1,100)} percent at zero cost. Whole-window wealth and drawdown require a valid uninterrupted path."
+                f"At {middle:g} bps, {period} NN4's simple maximum drawdown is {_fmt(a.max_drawdown,1,100)} percent, versus {_fmt(b.max_drawdown,1,100)} percent at zero cost."
             )
+    limitations = [
+        "A flat signal means all eligible stocks receive the same forecast for a month. The portfolio implementation then sorts ties by PERMNO. Its resulting returns reflect this tie-breaking convention rather than cross-sectional forecast information."
+    ]
     f = flat.loc[flat.weighting.eq("VW") & flat.cost_bps.eq(0)]
     if periods:
         period = periods[-1]
         a = _row(f, period=period, model="GLM", flat_signal=True)
         b = _row(f, period=period, model="GLM", flat_signal=False)
         if a is not None and b is not None:
-            risk.append(
-                f"GLM in {period} VW trades {_fmt(a.mean_traded_fraction,1,100)} percent on average over {int(a.months)} flat months, versus {_fmt(b.mean_traded_fraction,1,100)} percent over {int(b.months)} nonflat months. Low turnover need not imply a stable informative forecast."
+            limitations.append(
+                f"In {period} VW, GLM trades {_fmt(a.mean_traded_fraction,1,100)} percent on average over {int(a.months)} flat months versus {_fmt(b.mean_traded_fraction,1,100)} percent over {int(b.months)} nonflat months. Group-lasso shrinkage can produce a constant prediction, although the frequency of flat months in this replication merits caution. We retain the common calendar; GLM's cost ranking should be interpreted in light of this portfolio convention."
             )
-    limitations = [
-        "When every forecast is identical, the existing portfolio code breaks ties deterministically. The main comparison retains these observations to preserve the stated strategy; a tie-broken spread does not identify predictive skill. The conditional comparison does not simulate changing the portfolio to cash.",
+            a_high = _row(flat, period=period, weighting="VW", model="GLM", cost_bps=high, flat_signal=True)
+            b_high = _row(flat, period=period, weighting="VW", model="GLM", cost_bps=high, flat_signal=False)
+            if high > 0 and a_high is not None and b_high is not None:
+                limitations.append(
+                    f"At {high:g} bps, the corresponding mean monthly net returns are {_fmt(a_high.mean_net,3,100)} percent for flat months and {_fmt(b_high.mean_net,3,100)} percent for nonflat months. These conditional estimates describe realized returns under the existing trades."
+                )
+    limitations += [
         "This proportional fixed-trade experiment does not estimate heterogeneous spreads, market impact, short borrowing, financing costs, or capacity. Equal weighting can be especially exposed to small-stock frictions. Paired intervals use monthly net differences and a fixed HAC lag specification; they are pointwise, descriptive and not adjusted for multiple comparisons. The smaller update sample and replication approximation choices limit interpretation.",
     ]
     # Interpret viability and rankings separately: a low-cost winner does not
@@ -710,10 +718,11 @@ def _research_text(tables, metadata, middle, high):
         if len(valid):
             winner = valid.loc[valid.net_sharpe.idxmax()]
             stress.append(
-                f"At {high:g} bps, {_label(winner.model)} has the highest observed VW net Sharpe in {period} ({_fmt(winner.net_sharpe, 3)}). This is a realized scenario ranking, not an ex ante model selection rule."
+                f"At {high:g} bps, {_label(winner.model)} has the highest realized VW net Sharpe in {period} ({_fmt(winner.net_sharpe, 3)})."
+                + (" Its ranking warrants caution because of the flat-signal months discussed below." if winner.model == "GLM" and _row(f, period=period, model="GLM", flat_signal=True) is not None else "")
             )
     limitations.append(
-        "The investment decision has two distinct hurdles: generating a positive net premium on its own and adding value relative to a feasible benchmark. Cost thresholds beyond the reported fee grid are algebraic extrapolations under fixed trades, not new backtests. The stress test allows researchers to evaluate both hurdles without changing forecasts or claiming implementable profits."
+        "The investment decision has two distinct hurdles: generating a positive net premium on its own and adding value relative to a feasible benchmark. Thresholds beyond the reported fee grid are algebraic extrapolations under fixed trades."
     )
     if _is_fixture(metadata):
         design.insert(
@@ -729,6 +738,84 @@ def _research_text(tables, metadata, middle, high):
         "risk": risk,
         "limitations": limitations,
     }
+
+
+def _findings_takeaways(tables, metadata, middle, high):
+    """Interpret observed patterns in the web/Markdown findings, not the exhibit PDF."""
+    if _is_fixture(metadata):
+        return {}
+    summary = tables["cost_summary"]
+    turnover = tables["turnover_performance"]
+    bench = tables["benchmark_comparison"]
+    decomp = tables["period_decomposition"]
+    findings = {}
+    # Complexity is ordered within the NN family, not across unrelated models.
+    for period in _periods(turnover):
+        rows = _cell(turnover, period, "VW")
+        neural = rows.loc[rows.model.str.match(r"NN\d+")].set_index("model")
+        vals = neural.mean_traded_fraction.reindex(_order(neural.index)).dropna()
+        diff = np.diff(vals.to_numpy())
+        if (diff < 0).any() and (diff > 0).any():
+            findings["turnover"] = (
+                "Model complexity alone does not determine turnover; the stability of forecast rankings also matters.",
+                "Deeper networks do not consistently trade more. "
+                "When stocks move into or out of the extreme deciles, portfolios "
+                "must rebalance, even if the model architecture stays fixed. "
+                "Weight changes and portfolio drift contribute to trading as well. "
+                "The within-family evidence motivates ranking stability as a mechanism to investigate.",
+            )
+            break
+
+    original = _cell(summary, "original", "VW")
+    update = _cell(summary, "update", "VW")
+    old_high = original.loc[original.cost_bps.eq(high)]
+    new_high = update.loc[update.cost_bps.eq(high)]
+    if high > 0 and not old_high.empty and not new_high.empty:
+        orig_positive = int(old_high.mean_net.gt(0).sum())
+        update_positive = int(new_high.mean_net.gt(0).sum())
+        if orig_positive > update_positive and len(old_high) == len(new_high):
+            findings["stress"] = (
+                "The economic gains from return prediction are much less resilient to trading costs in the update.",
+                f"At {high:g} bps, positive mean VW net returns fall from "
+                f"{orig_positive} strategies in the original period to {update_positive} "
+                "in the update. A large gross premium gives a strategy room to absorb "
+                "trading costs, while a small premium leaves little margin. "
+                "EW results are generally worth comparing alongside VW because equal "
+                "weighting increases exposure to smaller firms, for which a common "
+                "proportional fee can be an optimistic approximation.",
+            )
+    a = _row(bench, period="original", weighting="VW", model="NN4", cost_bps=middle)
+    b = _row(bench, period="update", weighting="VW", model="NN4", cost_bps=middle)
+    if a is not None and b is not None and a.net_premium > 0 and b.net_premium > 0:
+        findings["incremental"] = (
+            "A higher-cost model can still add economic value relative to a simple benchmark.",
+            f"At {middle:g} bps, NN4 earns an incremental "
+            f"{_fmt(a.net_premium,3,100)} and {_fmt(b.net_premium,3,100)} pp/month against OLS-3 "
+            "in the original and updated periods. Its relative crossing measures the fee "
+            "at which those two net means are equal; absolute break-even measures when "
+            "the strategy's own mean falls to zero. Together they illuminate the choice "
+            "between models and the decision to trade at all.",
+        )
+    a = _row(decomp, weighting="VW", model="NN4", cost_bps=middle) if len(decomp) else None
+    if a is not None and a.gross_change < 0 and a.cost_savings > 0 and a.net_change < 0:
+        findings["changes"] = (
+            "The deterioration in NN4's economic value is driven by weaker gross returns rather than higher turnover.",
+            "Its lower trading intensity actually offsets a small part of the gross-return "
+            "decline. Improving execution alone would therefore recover only part of the "
+            "lost economic value. The underlying source of the weaker gross spread remains "
+            "an open question for further research.",
+        )
+    for period in _periods(summary):
+        net = _row(summary, period=period, weighting="VW", model="NN4", cost_bps=middle)
+        gross = _row(summary, period=period, weighting="VW", model="NN4", cost_bps=0)
+        if net is not None and gross is not None and net.max_drawdown > gross.max_drawdown:
+            findings["risk"] = (
+                "Implementation costs can amplify drawdowns as well as reduce average returns.",
+                "We therefore evaluate the monthly net-return path alongside mean returns "
+                "and Sharpe ratios."
+            )
+            break
+    return findings
 
 
 def _latex(text):
@@ -794,6 +881,7 @@ def write_extension_results(output, tables, metadata):
     _wealth(output, tables, metadata, middle)
     _flat(output, tables, metadata)
     prose = _research_text(tables, metadata, middle, high)
+    takeaways = _findings_takeaways(tables, metadata, middle, high)
     t1, t2, t3 = [
         _display_table(summary, middle, high, kind, tables["benchmark_comparison"])
         for kind in ("turnover", "stress", "benchmark")
@@ -849,11 +937,11 @@ def write_extension_results(output, tables, metadata):
         _page(
             "Incremental value relative to a simple benchmark",
             [
-                r"\noindent Let $Q$ be full turnover and $c$ the decimal fee rate. The mean net premium relative to the same-cost OLS-3 benchmark is $\Delta\bar r^{\rm gross}-c\,\Delta\bar Q$. A nonnegative crossing, when defined, is $10^4\Delta\bar r^{\rm gross}/\Delta\bar Q$ bps. The machine-readable results record whether the advantage erodes or emerges. Relative crossings are not absolute viability fees.",
+                r"\noindent Let $Q$ be full turnover and $c$ the decimal fee rate. The mean net premium relative to the same-cost OLS-3 benchmark is $\Delta\bar r^{\rm gross}-c\,\Delta\bar Q$. The relative crossing, when defined, is $10^4\Delta\bar r^{\rm gross}/\Delta\bar Q$ bps, the fee at which the two mean net returns are equal.",
                 r"\subsection*{Table E3. Incremental monthly economic value}",
                 _table_latex(t3),
                 _latex(
-                    f"VW strategies at {middle:g} bps. Premiums are percentage points per month, extra turnover is percent of reference capital, and crossing is in bps. Positive gross premium and extra turnover mean the advantage erodes with fees; if both differences are negative it emerges after the crossing. No crossing does not imply unlimited profitability."
+                    f"VW strategies at {middle:g} bps. Premiums are percentage points per month, extra turnover is percent of reference capital, and crossing is in bps. Positive gross premium and extra turnover mean the advantage erodes with fees; if both differences are negative it emerges after the crossing."
                 ),
                 _paragraphs(prose["incremental"]),
             ],
@@ -920,7 +1008,7 @@ def write_extension_results(output, tables, metadata):
         ("Net-of-cost performance", "stress", t2, "net_sharpe_sensitivity"),
         ("Incremental economic value", "incremental", t3, "relative_economic_value"),
         ("Changes over time", "changes", None, "period_decomposition"),
-        ("Path risk and forecast ties", "risk", None, "cumulative_wealth"),
+        ("Path risk", "risk", None, "cumulative_wealth"),
         (
             "Interpretation and limitations",
             "limitations",
@@ -937,8 +1025,13 @@ def write_extension_results(output, tables, metadata):
         + "</h1>",
     ]
     for name, key, table, chart in sections:
-        md.extend(["## " + name, "", *sum(([p, ""] for p in prose[key]), [])])
+        md.extend(["## " + name, ""])
         html.append(f"<h2>{escape(name)}</h2>")
+        if key in takeaways:
+            heading, interpretation = takeaways[key]
+            md.extend([f"**{heading}** {interpretation}", ""])
+            html.append(f"<p><strong>{escape(heading)}</strong> {escape(interpretation)}</p>")
+        md.extend(sum(([p, ""] for p in prose[key]), []))
         html.extend(f"<p>{escape(p)}</p>" for p in prose[key])
         if table is not None:
             rows = [

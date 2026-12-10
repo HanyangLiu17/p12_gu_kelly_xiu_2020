@@ -11,7 +11,13 @@ import numpy as np
 import pandas as pd
 
 from gkx_costs import analyze_costs
-from gkx_cost_report import CHARTS, OUTPUT_FILES, write_extension_results
+from gkx_cost_report import (
+    CHARTS,
+    OUTPUT_FILES,
+    _findings_takeaways,
+    _research_text,
+    write_extension_results,
+)
 from gkx_report import (
     COST_DATAFRAMES,
     COST_TOUR_INPUTS,
@@ -23,6 +29,27 @@ from gkx_report import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_historical_findings_keep_flat_signal_as_a_limitation():
+    """Interpret the reviewed aggregate without hiding zero-dispersion forecasts."""
+    directory = ROOT / "extension" / "transaction_costs"
+    names = (
+        "cost_summary", "turnover_performance", "turnover_return_association",
+        "benchmark_comparison", "period_decomposition", "flat_signal_performance",
+    )
+    tables = {name: pd.read_csv(directory / f"{name}.csv") for name in names}
+    metadata = json.loads((directory / "run_summary.json").read_text(encoding="utf-8"))
+    takeaways = _findings_takeaways(tables, metadata, 25, 50)
+    assert set(takeaways) == {"turnover", "stress", "incremental", "changes", "risk"}
+    assert "stability of forecast rankings" in takeaways["turnover"][0]
+    assert "weaker gross returns rather than higher turnover" in takeaways["changes"][0]
+    prose = _research_text(tables, metadata, 25, 50)
+    assert any("48 flat months" in p and "60 nonflat months" in p for p in prose["limitations"])
+    assert any("PERMNO" in p for p in prose["limitations"])
+    assert any("ranking warrants caution" in p for p in prose["stress"])
+    assert not any("flat months" in p for p in prose["risk"])
+    assert _findings_takeaways(tables, {"fixture": True}, 25, 50) == {}
 
 
 def _fixture():
