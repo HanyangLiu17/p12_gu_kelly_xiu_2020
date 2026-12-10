@@ -15,6 +15,8 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 ## Reproduce the project
 
+If you received the Git bundle, the [handoff guide](START_HERE.txt) includes PowerShell commands to import it and push the integration branch to the team repository.
+
 Run these commands at the repository root. Install **uv**, Python 3.12 and either a working TeX Live installation with `latexmk` or Tectonic. On Windows, run the same commands in PowerShell. Each command uses the root `pyproject.toml` and `uv.lock`.
 
 | Goal | One command | Data and computation |
