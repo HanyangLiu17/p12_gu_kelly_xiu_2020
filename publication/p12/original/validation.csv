@@ -8,7 +8,7 @@ HML return correlation,0.9784826603996094,0.97,0.05,minimum,0.008482660399609432
 RMW return correlation,0.9843138882747072,0.95,0.05,minimum,0.03431388827470727,pass
 CMA return correlation,0.9968923460822936,0.99,0.05,minimum,0.00689234608229361,pass
 UMD return correlation,0.999624056715363,0.96,0.05,minimum,0.039624056715363065,pass
-Table 1 / all / OLS,-7348.2635961268625,-3.46,2.0,absolute difference,-7344.803596126862,outside tolerance
+Table 1 / all / OLS,-3.3266222459689354,-3.46,2.0,absolute difference,0.13337775403106455,pass
 Table 1 / all / OLS-3,0.2086325969829938,0.16,0.25,absolute difference,0.0486325969829938,pass
 Table 1 / all / PLS,0.3032402365827469,0.27,0.25,absolute difference,0.033240236582746885,pass
 Table 1 / all / PCR,0.365975810073349,0.26,0.25,absolute difference,0.105975810073349,pass
@@ -21,7 +21,7 @@ Table 1 / all / NN2,0.4700593675854736,0.39,0.25,absolute difference,0.080059367
 Table 1 / all / NN3,0.5066561875333719,0.4,0.25,absolute difference,0.10665618753337192,pass
 Table 1 / all / NN4,0.5140920961043016,0.39,0.25,absolute difference,0.12409209610430161,pass
 Table 1 / all / NN5,0.4440018783018806,0.36,0.25,absolute difference,0.0840018783018806,pass
-Table 1 / top_1000 / OLS,-26337.39168327716,-11.28,2.0,absolute difference,-26326.111683277162,outside tolerance
+Table 1 / top_1000 / OLS,-10.837425410075507,-11.28,2.0,absolute difference,0.44257458992449195,pass
 Table 1 / top_1000 / OLS-3,0.2437527895182145,0.31,0.25,absolute difference,-0.0662472104817855,pass
 Table 1 / top_1000 / PLS,-0.4122117279237614,-0.14,0.25,absolute difference,-0.27221172792376136,outside tolerance
 Table 1 / top_1000 / PCR,-0.190791242381616,0.06,0.25,absolute difference,-0.250791242381616,outside tolerance
@@ -34,7 +34,7 @@ Table 1 / top_1000 / NN2,0.281055977919975,0.62,0.25,absolute difference,-0.3389
 Table 1 / top_1000 / NN3,0.466017227989246,0.7,0.25,absolute difference,-0.23398277201075396,pass
 Table 1 / top_1000 / NN4,0.3475669680929161,0.67,0.25,absolute difference,-0.32243303190708394,outside tolerance
 Table 1 / top_1000 / NN5,0.4743226425975799,0.64,0.25,absolute difference,-0.16567735740242012,pass
-Table 1 / bottom_1000 / OLS,-4008.7547428398234,-1.3,2.0,absolute difference,-4007.454742839823,outside tolerance
+Table 1 / bottom_1000 / OLS,-1.4252889294839477,-1.3,2.0,absolute difference,-0.12528892948394765,pass
 Table 1 / bottom_1000 / OLS-3,0.1901438763116325,0.17,0.25,absolute difference,0.020143876311632475,pass
 Table 1 / bottom_1000 / PLS,0.500214274135613,0.42,0.25,absolute difference,0.08021427413561305,pass
 Table 1 / bottom_1000 / PCR,0.5283310984147804,0.34,0.25,absolute difference,0.1883310984147804,pass
@@ -47,18 +47,18 @@ Table 1 / bottom_1000 / NN2,0.6451198024986615,0.46,0.25,absolute difference,0.1
 Table 1 / bottom_1000 / NN3,0.6721598718952282,0.45,0.25,absolute difference,0.22215987189522818,pass
 Table 1 / bottom_1000 / NN4,0.6971603392645132,0.47,0.25,absolute difference,0.22716033926451318,pass
 Table 1 / bottom_1000 / NN5,0.648035313092099,0.42,0.25,absolute difference,0.22803531309209907,pass
-table_03 / OLS / OLS-3 / dm,2.007005486785132,3.26,0.75,absolute difference,-1.2529945132148677,outside tolerance
-table_03 / OLS / PLS / dm,2.0070201454266425,3.29,0.75,absolute difference,-1.2829798545733575,outside tolerance
-table_03 / OLS / PCR / dm,2.0070390855148985,3.35,0.75,absolute difference,-1.3429609144851016,outside tolerance
-table_03 / OLS / ENet / dm,2.00694926772176,3.29,0.75,absolute difference,-1.28305073227824,outside tolerance
-table_03 / OLS / GLM / dm,2.0069857640658646,3.28,0.75,absolute difference,-1.2730142359341352,outside tolerance
-table_03 / OLS / RF / dm,2.007060047928197,3.29,0.75,absolute difference,-1.282939952071803,outside tolerance
-table_03 / OLS / GBRT / dm,2.007040359627569,3.26,0.75,absolute difference,-1.2529596403724308,outside tolerance
-table_03 / OLS / NN1 / dm,2.007055886401758,3.34,0.75,absolute difference,-1.3329441135982418,outside tolerance
-table_03 / OLS / NN2 / dm,2.0070701539910307,3.4,0.75,absolute difference,-1.3929298460089692,outside tolerance
-table_03 / OLS / NN3 / dm,2.0070802806744,3.38,0.75,absolute difference,-1.3729197193256,outside tolerance
-table_03 / OLS / NN4 / dm,2.0070819569211946,3.37,0.75,absolute difference,-1.3629180430788055,outside tolerance
-table_03 / OLS / NN5 / dm,2.0070643685045395,3.38,0.75,absolute difference,-1.3729356314954604,outside tolerance
+table_03 / OLS / OLS-3 / dm,3.610011340845496,3.26,0.75,absolute difference,0.3500113408454961,pass
+table_03 / OLS / PLS / dm,3.7047009948575895,3.29,0.75,absolute difference,0.4147009948575895,pass
+table_03 / OLS / PCR / dm,3.76062181870532,3.35,0.75,absolute difference,0.4106218187053199,pass
+table_03 / OLS / ENet / dm,3.650604854388772,3.29,0.75,absolute difference,0.3606048543887721,pass
+table_03 / OLS / GLM / dm,3.420736762161157,3.28,0.75,absolute difference,0.14073676216115727,pass
+table_03 / OLS / RF / dm,3.680580899982099,3.29,0.75,absolute difference,0.390580899982099,pass
+table_03 / OLS / GBRT / dm,3.7416062663806207,3.26,0.75,absolute difference,0.4816062663806209,pass
+table_03 / OLS / NN1 / dm,3.807010430157004,3.34,0.75,absolute difference,0.46701043015700394,pass
+table_03 / OLS / NN2 / dm,3.847959675971856,3.4,0.75,absolute difference,0.44795967597185626,pass
+table_03 / OLS / NN3 / dm,3.893200704680976,3.38,0.75,absolute difference,0.5132007046809761,pass
+table_03 / OLS / NN4 / dm,3.9578089220702224,3.37,0.75,absolute difference,0.5878089220702223,pass
+table_03 / OLS / NN5 / dm,3.874333375233424,3.38,0.75,absolute difference,0.494333375233424,pass
 table_03 / OLS-3 / PLS / dm,0.8811581572565773,1.42,0.75,absolute difference,-0.5388418427434226,pass
 table_03 / OLS-3 / PCR / dm,2.593888943557116,1.87,0.75,absolute difference,0.7238889435571161,pass
 table_03 / OLS-3 / ENet / dm,-1.5416192670032092,-0.27,0.75,absolute difference,-1.2716192670032092,outside tolerance
@@ -1101,18 +1101,18 @@ table_07 / H-L / NN5 / pred_pct,3.181894568307276,2.22,0.4,absolute difference,0
 table_07 / H-L / NN5 / avg_pct,1.9372056698172464,1.97,0.4,absolute difference,-0.03279433018275357,pass
 table_07 / H-L / NN5 / sd_pct,5.992161957374529,5.93,1.0,absolute difference,0.062161957374529564,pass
 table_07 / H-L / NN5 / sharpe,1.119909197615918,1.15,0.35,absolute difference,-0.030090802384082016,pass
-table_08 / VW / OLS-3 / max_drawdown_pct,52.310751788122175,69.6,12.0,absolute difference,-17.28924821187782,outside tolerance
-table_08 / VW / PLS / max_drawdown_pct,39.88421442294515,41.13,12.0,absolute difference,-1.2457855770548534,pass
-table_08 / VW / PCR / max_drawdown_pct,36.91544327670231,42.17,12.0,absolute difference,-5.254556723297689,pass
-table_08 / VW / ENet / max_drawdown_pct,76.33802074260817,60.71,12.0,absolute difference,15.628020742608165,outside tolerance
-table_08 / VW / GLM / max_drawdown_pct,46.248874639469975,37.09,12.0,absolute difference,9.158874639469971,pass
-table_08 / VW / RF / max_drawdown_pct,44.76790882089825,52.27,12.0,absolute difference,-7.502091179101754,pass
-table_08 / VW / GBRT / max_drawdown_pct,65.21806892271233,48.75,12.0,absolute difference,16.468068922712334,outside tolerance
-table_08 / VW / NN1 / max_drawdown_pct,23.59342631302176,61.6,12.0,absolute difference,-38.00657368697824,outside tolerance
-table_08 / VW / NN2 / max_drawdown_pct,39.85057576807751,55.29,12.0,absolute difference,-15.439424231922487,outside tolerance
-table_08 / VW / NN3 / max_drawdown_pct,30.053987422236595,30.84,12.0,absolute difference,-0.7860125777634046,pass
-table_08 / VW / NN4 / max_drawdown_pct,29.920485810122244,51.78,12.0,absolute difference,-21.859514189877757,outside tolerance
-table_08 / VW / NN5 / max_drawdown_pct,24.385751523493028,57.52,12.0,absolute difference,-33.134248476506976,outside tolerance
+table_08 / VW / OLS-3 / max_log_drawdown_pct,74.04642178643269,69.6,12.0,absolute difference,4.446421786432694,pass
+table_08 / VW / PLS / max_log_drawdown_pct,50.88977237425056,41.13,12.0,absolute difference,9.75977237425056,pass
+table_08 / VW / PCR / max_log_drawdown_pct,46.06941892907948,42.17,12.0,absolute difference,3.8994189290794807,pass
+table_08 / VW / ENet / max_log_drawdown_pct,144.1300676778092,60.71,12.0,absolute difference,83.42006767780919,outside tolerance
+table_08 / VW / GLM / max_log_drawdown_pct,62.08055822594004,37.09,12.0,absolute difference,24.990558225940035,outside tolerance
+table_08 / VW / RF / max_log_drawdown_pct,59.36260396901783,52.27,12.0,absolute difference,7.09260396901783,pass
+table_08 / VW / GBRT / max_log_drawdown_pct,105.60721559670598,48.75,12.0,absolute difference,56.857215596705984,outside tolerance
+table_08 / VW / NN1 / max_log_drawdown_pct,26.910145049382983,61.6,12.0,absolute difference,-34.68985495061702,outside tolerance
+table_08 / VW / NN2 / max_log_drawdown_pct,50.83383158173325,55.29,12.0,absolute difference,-4.456168418266749,pass
+table_08 / VW / NN3 / max_log_drawdown_pct,35.74464903932584,30.84,12.0,absolute difference,4.904649039325843,pass
+table_08 / VW / NN4 / max_log_drawdown_pct,35.55396716060475,51.78,12.0,absolute difference,-16.226032839395252,outside tolerance
+table_08 / VW / NN5 / max_log_drawdown_pct,27.95254486497356,57.52,12.0,absolute difference,-29.567455135026442,outside tolerance
 table_08 / VW / OLS-3 / max_one_month_loss_pct,25.22385407819749,24.72,8.0,absolute difference,0.5038540781974916,pass
 table_08 / VW / PLS / max_one_month_loss_pct,19.28655296435703,27.4,8.0,absolute difference,-8.11344703564297,outside tolerance
 table_08 / VW / PCR / max_one_month_loss_pct,12.405089481033771,18.38,8.0,absolute difference,-5.974910518966228,pass
@@ -1137,18 +1137,18 @@ table_08 / VW / NN2 / turnover_pct,138.2524997222421,122.46,25.0,absolute differ
 table_08 / VW / NN3 / turnover_pct,139.31439875910206,123.5,25.0,absolute difference,15.814398759102062,pass
 table_08 / VW / NN4 / turnover_pct,138.070105128542,126.81,25.0,absolute difference,11.260105128541994,pass
 table_08 / VW / NN5 / turnover_pct,143.8069149301024,125.37,25.0,absolute difference,18.436914930102404,pass
-table_08 / EW / OLS-3 / max_drawdown_pct,59.9482353676428,84.74,12.0,absolute difference,-24.791764632357193,outside tolerance
-table_08 / EW / PLS / max_drawdown_pct,22.90593349938347,32.35,12.0,absolute difference,-9.444066500616533,pass
-table_08 / EW / PCR / max_drawdown_pct,25.129025477991934,31.39,12.0,absolute difference,-6.260974522008066,pass
-table_08 / EW / ENet / max_drawdown_pct,58.85591485034001,33.7,12.0,absolute difference,25.155914850340004,outside tolerance
-table_08 / EW / GLM / max_drawdown_pct,47.28207584362211,21.01,12.0,absolute difference,26.27207584362211,outside tolerance
-table_08 / EW / RF / max_drawdown_pct,38.67711907810365,46.42,12.0,absolute difference,-7.742880921896351,pass
-table_08 / EW / GBRT / max_drawdown_pct,55.7502286220009,37.19,12.0,absolute difference,18.5602286220009,outside tolerance
-table_08 / EW / NN1 / max_drawdown_pct,12.158167551062792,18.25,12.0,absolute difference,-6.0918324489372075,pass
-table_08 / EW / NN2 / max_drawdown_pct,18.26005065041223,25.81,12.0,absolute difference,-7.54994934958777,pass
-table_08 / EW / NN3 / max_drawdown_pct,20.32725657086215,17.34,12.0,absolute difference,2.987256570862151,pass
-table_08 / EW / NN4 / max_drawdown_pct,15.07358874306587,14.72,12.0,absolute difference,0.3535887430658686,pass
-table_08 / EW / NN5 / max_drawdown_pct,18.21911728611677,21.78,12.0,absolute difference,-3.560882713883231,pass
+table_08 / EW / OLS-3 / max_log_drawdown_pct,91.49974527113548,84.74,12.0,absolute difference,6.759745271135486,pass
+table_08 / EW / PLS / max_log_drawdown_pct,26.01438668677281,32.35,12.0,absolute difference,-6.335613313227192,pass
+table_08 / EW / PCR / max_log_drawdown_pct,28.940389364204044,31.39,12.0,absolute difference,-2.449610635795956,pass
+table_08 / EW / ENet / max_log_drawdown_pct,88.80900079653142,33.7,12.0,absolute difference,55.10900079653142,outside tolerance
+table_08 / EW / GLM / max_log_drawdown_pct,64.02146714480735,21.01,12.0,absolute difference,43.01146714480734,outside tolerance
+table_08 / EW / RF / max_log_drawdown_pct,48.90171513220017,46.42,12.0,absolute difference,2.481715132200165,pass
+table_08 / EW / GBRT / max_log_drawdown_pct,81.53199811463895,37.19,12.0,absolute difference,44.341998114638955,outside tolerance
+table_08 / EW / NN1 / max_log_drawdown_pct,12.96323472316061,18.25,12.0,absolute difference,-5.28676527683939,pass
+table_08 / EW / NN2 / max_log_drawdown_pct,20.1627327504859,25.81,12.0,absolute difference,-5.647267249514098,pass
+table_08 / EW / NN3 / max_log_drawdown_pct,22.72426482804661,17.34,12.0,absolute difference,5.384264828046611,pass
+table_08 / EW / NN4 / max_log_drawdown_pct,16.3385054394098,14.72,12.0,absolute difference,1.6185054394098,pass
+table_08 / EW / NN5 / max_log_drawdown_pct,20.112667734751888,21.78,12.0,absolute difference,-1.6673322652481133,pass
 table_08 / EW / OLS-3 / max_one_month_loss_pct,45.55396098582542,37.94,8.0,absolute difference,7.613960985825422,pass
 table_08 / EW / PLS / max_one_month_loss_pct,18.624999847313344,32.35,8.0,absolute difference,-13.725000152686658,outside tolerance
 table_08 / EW / PCR / max_one_month_loss_pct,19.75493632834083,22.33,8.0,absolute difference,-2.5750636716591693,pass
