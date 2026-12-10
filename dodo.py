@@ -128,7 +128,7 @@ EXHIBIT_PATHS = [
 DOIT_CONFIG = {
     "backend": "sqlite3",
     "dep_file": str(ROOT / f".doit-db-{MODE}.sqlite"),
-    "default_tasks": ["tests", "jerry_tests", "review_site", "reproduce"] if MODE == "fixture" else ["reproduce"],
+    "default_tasks": ["review_site"] if get_var("mode") is None else ["reproduce"],
 }
 
 
@@ -514,38 +514,63 @@ def task_refit_reviewed():
     }
 
 
-def task_review_report():
-    """Build the real-data PDF from reviewed aggregates; do not launch historical fitting."""
+def task_review_tables():
+    """Rebuild the v4 workbook, portfolio audits and cost tables from committed inputs."""
     destination = Path(get_var("review_output", config("OUTPUT_DIR") / "gkx-reviewed"))
-    from gkx_review import build_review
+    from gkx_review import build_review_tables
+    from gkx_cost_inputs import HANDOFF_FILES
+    from gkx_release import publication_files
+
+    exhibits = publication_files()
 
     return {
         "actions": [
-            (build_review, [COST_PUBLICATION, destination], {"cost_bps": COST_BPS})
+            (build_review_tables, [COST_PUBLICATION, destination], {"cost_bps": COST_BPS})
         ],
         "file_dep": _pinned_dependencies()
         + _cost_sources()
         + [
             str(SRC / "gkx_review.py"),
+            str(SRC / "gkx_release.py"),
             str(SRC / "gkx_reference.py"),
             str(SRC / "gkx_diagnostics.py"),
             str(SRC / "gkx_panel.py"),
             str(ROOT / "data_manual/gkx/published_cells.csv"),
             str(SRC / "gkx_report.py"),
             str(SRC / "gkx_site_publication.py"),
-            *[
-                str(p)
-                for period in ("original", "update")
-                for p in sorted((COST_PUBLICATION / period).glob("*"))
-                if p.is_file()
-            ],
+            str(COST_PUBLICATION / "handoff/release.json"),
+            str(COST_PUBLICATION / "handoff/monthly_inputs.zip"),
+            *(str(COST_PUBLICATION / name) for name in exhibits),
         ],
         "targets": [
-            str(destination / "report.pdf"),
             str(destination / "validation_audit.json"),
+            str(destination / "handoff_audit.json"),
+            str(destination / "replication_tables.xlsx"),
+            *(str(destination / name) for name in exhibits),
+            *(str(destination / "handoff" / name) for name in HANDOFF_FILES),
             *_cost_targets(destination / "transaction_costs"),
         ],
         "uptodate": [config_changed({"fee_grid": COST_BPS})],
+        "verbosity": 2,
+    }
+
+
+def task_review_report():
+    """Compile the graded historical PDF from the checked tables and economic results."""
+    from gkx_release import publication_files
+    from gkx_report import write_report
+
+    destination = Path(get_var("review_output", config("OUTPUT_DIR") / "gkx-reviewed"))
+    return {
+        "actions": [(write_report, [destination])],
+        "task_dep": ["review_tables"],
+        "file_dep": [
+            str(SRC / "gkx_report.py"),
+            str(destination / "handoff_audit.json"),
+            *(str(destination / name) for name in publication_files()),
+            *_cost_targets(destination / "transaction_costs"),
+        ],
+        "targets": [str(destination / "report.pdf")],
         "verbosity": 2,
     }
 
@@ -570,10 +595,21 @@ def task_review_site():
         "task_dep": ["review_report"],
         "file_dep": [
             str(ROOT / "chartbook.toml"),
+            str(SRC / "gkx_report.py"),
             str(destination / "report.pdf"),
+            str(destination / "replication_tables.xlsx"),
+            str(destination / "handoff_audit.json"),
+            str(destination / "validation_audit.json"),
             *_cost_targets(destination / "transaction_costs"),
         ],
-        "targets": [str(site / "index.html")],
+        "targets": [
+            str(site / name) for name in (
+                "index.html", "report.pdf", "replication_tables.xlsx", "handoff_audit.json",
+                "validation_audit.json", "original/index.html", "update/index.html",
+                "transaction_costs/index.html", "original/data_tour.zip",
+                "update/data_tour.zip", "transaction_costs/cost_tour.zip",
+            )
+        ],
         "verbosity": 2,
     }
 
@@ -924,7 +960,9 @@ def task_unified_fit():
 
 
 def task_reproduce():
-    """Select complete model-years, run the cost extension, compile LaTeX and build ChartBook."""
+    """Build the graded release, or run the two-engine experiment for an explicit mode."""
+    if get_var("mode") is None:
+        return {"actions": None, "task_dep": ["review_site"]}
     return {
         "actions": [_unified_command("publish")],
         "task_dep": ["unified_fit"],

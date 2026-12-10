@@ -11,17 +11,39 @@ import pandas as pd
 import pytest
 
 from gkx_reference import audit_release, comparison
+from gkx_release import V4_REF, release_manifest, restore_handoff
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLICATION = ROOT / "publication/p12"
 
 
+def test_final_workbook_uses_the_reviewed_edition_date(tmp_path):
+    from datetime import UTC, datetime
+
+    from openpyxl import load_workbook
+
+    from gkx_release import V4_EPOCH
+    from gkx_review import write_replication_workbook
+
+    first, second = tmp_path / "first.xlsx", tmp_path / "second.xlsx"
+    write_replication_workbook(PUBLICATION, first)
+    write_replication_workbook(PUBLICATION, second)
+    assert first.read_bytes() == second.read_bytes()
+    book = load_workbook(first, read_only=True)
+    try:
+        assert len(book.sheetnames) == 12
+        edition = datetime.fromtimestamp(V4_EPOCH, UTC).replace(tzinfo=None)
+        assert book.properties.created == book.properties.modified == edition
+    finally:
+        book.close()
+
+
 def test_reviewed_numbers_and_tamper_detection(tmp_path):
     audit = audit_release(PUBLICATION)
     for period in ("original", "update"):
-        assert audit[period]["checks_using_archived_observation"] == [
-            "Return calendar gaps"
-        ]
+        assert audit[period]["checks_using_archived_observation"] == []
+        assert audit[period]["calendar_source"] == "forecast_counts.csv"
+        assert audit[period]["calendar_gaps"] == 0
         assert (
             sum(audit[period]["status_counts"].values())
             == audit[period]["checks_recomputed_from_exhibits"] + 1
@@ -46,6 +68,35 @@ def test_reviewed_numbers_and_tamper_detection(tmp_path):
         "r2_oos_pct",
     ]
     assert changed.difference.iloc[0] == pytest.approx(1)
+
+
+def test_v4_handoff_and_unscored_exhibits_are_pinned(tmp_path):
+    public = tmp_path / "public"
+    shutil.copytree(PUBLICATION, public)
+    handoff = tmp_path / "handoff"
+    pin = restore_handoff(public, handoff)
+    release = release_manifest(public)
+    assert pin["source_ref"] == V4_REF
+    assert len(release["publication_sha256"]) == 37
+    assert sorted(
+        p.relative_to(handoff).as_posix() for p in handoff.rglob("*.csv")
+    ) == sorted(name for name in pin["input_sha256"] if name.endswith(".csv"))
+    native = json.loads((handoff / "run_summary.json").read_bytes())
+    assert (
+        native["periods"]
+        == json.loads((public / "run_summary.json").read_bytes())["periods"]
+    )
+    assert (
+        native["forecast_inputs"]["model_sha256"]
+        == json.loads(
+            (public / "transaction_cost_inputs/handoff_audit.json").read_bytes()
+        )["forecast_inputs"]["model_sha256"]
+    )
+    # Update Table 3 has no independent paper target to detect drift.
+    with (public / "update/table_03.csv").open("a", encoding="utf-8") as out:
+        out.write("\n")
+    with pytest.raises(ValueError, match="update/table_03.csv"):
+        restore_handoff(public, handoff)
 
 
 def test_env_template_with_blank_fields_and_fixed_analysis_dates(tmp_path):

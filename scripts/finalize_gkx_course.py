@@ -287,9 +287,9 @@ def main():
     parser.add_argument("original", type=Path)
     parser.add_argument("updated", type=Path)
     parser.add_argument(
-        "--publication", type=Path, default=ROOT / "publication" / "p12"
+        "--publication", type=Path, default=ROOT / "_output/course-candidate/publication"
     )
-    parser.add_argument("--docs", type=Path, default=ROOT / "docs")
+    parser.add_argument("--docs", type=Path, default=ROOT / "_output/course-candidate/site")
     parser.add_argument(
         "--allow-unaccepted",
         action="store_true",

@@ -43,13 +43,6 @@ def audit(handoff, publication):
         is_pinned = hashlib.file_digest(stream, "sha256").hexdigest() == audited.get(
             "archive_sha256"
         )
-    exhibit_periods = published["periods"]
-    if is_pinned:
-        sys.path.insert(0, str(ROOT / "src"))
-        from gkx_cost_inputs import load_cost_baseline
-
-        _, baseline = load_cost_baseline(pin, publication=publication)
-        exhibit_periods = baseline["periods"]
     records = []
     with ZipFile(handoff) as archive:
         names = archive.namelist()
@@ -57,6 +50,21 @@ def audit(handoff, publication):
         if len(manifests) != 1 or len(names) != len(set(names)):
             raise ValueError("Expected one run summary and unique archive names")
         prefix = manifests[0][: -len("run_summary.json")]
+        expected = audited.get("input_sha256", {})
+        # ZIP timestamps or compression can change while all nine native inputs stay identical.
+        if not is_pinned and expected:
+            files = {name for name in names if not name.endswith("/")}
+            is_pinned = files == {prefix + name for name in expected} and all(
+                hashlib.sha256(archive.read(prefix + name)).hexdigest() == digest
+                for name, digest in expected.items()
+            )
+        exhibit_periods = published["periods"]
+        if is_pinned:
+            sys.path.insert(0, str(ROOT / "src"))
+            from gkx_cost_inputs import load_cost_baseline
+
+            _, baseline = load_cost_baseline(pin, publication=publication)
+            exhibit_periods = baseline["periods"]
         actual = json.loads(archive.read(manifests[0]))
         for field in ("sample", "profile", "committed_end_return", "periods"):
             if actual[field] != (

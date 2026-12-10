@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from gkx_cost_inputs import HANDOFF_FILES, PERIODS, WEIGHTINGS
+from gkx_cost_inputs import HANDOFF_FILES, PERIODS, WEIGHTINGS, _canonical_hash
 
 ALL_MODELS = (
     "OLS",
@@ -542,7 +542,7 @@ def audit(handoff, publication, *, publication_ref):
             "published_table8_checks": pub8_checks,
             "published_cost_checks": nc,
             "table8_sha256": _hash(src / "table_08.csv"),
-            "published_table8_sha256": _hash(published / "table_08.csv"),
+            "published_table8_sha256": _canonical_hash(published / "table_08.csv"),
             "replication_validation": checks,
             "full_ols_r2_pct": float(actual_t1.loc["OLS", "r2_oos_pct"]),
             "r2_oos_pct": {

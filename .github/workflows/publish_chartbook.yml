@@ -4,22 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      source:
-        description: Historical site to publish
-        required: true
-        type: choice
-        options:
-          - reviewed
-          - selected
-        default: reviewed
-      profile:
-        description: Historical profile in the reviewed aggregate package
-        required: true
-        type: choice
-        options:
-          - appendix
-        default: appendix
 
 permissions:
   contents: read
@@ -30,6 +14,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       MPLBACKEND: Agg
@@ -47,19 +32,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y latexmk texlive-latex-extra
           uv sync --locked --python 3.12
-      - name: Build Pages from approved aggregate exhibits
-        if: github.event_name == 'push' || inputs.source == 'reviewed'
-        run: |
-          uv run --locked python -m doit verify_cost_publication review_report review_output="$RUNNER_TEMP/gkx-aggregate"
-          uv run --locked python src/gkx_report.py site "$RUNNER_TEMP/gkx-aggregate" --site-dir "$RUNNER_TEMP/gkx-site"
-      - name: Render the selected historical aggregates and their cost study
-        if: inputs.source == 'selected'
-        run: |
-          uv run --locked python src/gkx_report.py pdf publication/selected
-          uv run --locked python src/gkx_report.py site publication/selected --site-dir "$RUNNER_TEMP/gkx-site"
+      - name: Build the same v4 site as the instructor's local command
+        run: uv run --locked --python 3.12 python -m doit
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ runner.temp }}/gkx-site
+          path: _output/reviewed-site
 
   deploy:
     needs: build

@@ -205,7 +205,8 @@ def test_site_stages_registered_outputs_without_old_cost_catalog(tmp_path, monke
         path.write_text("{}")
         return path
 
-    def mock_chartbook(staging, destination, command):
+    def mock_chartbook(staging, destination, command, *, reviewed=False):
+        assert not reviewed
         catalog = tomllib.loads((staging / "chartbook.toml").read_text())
         catalogs.append(catalog)
         for section in ("dataframes", "charts", "notebooks"):

@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Reviewed historical results.** Ivonne’s v4 publication contains all 390 original and 117 update model-years. In the original sample 910 of 1,295 prespecified checks pass and 385 fall outside tolerance. All nine update data checks pass. PR 8 corrects full OLS to −3.3266% for 1987–2016. The transaction-cost handoff is now independently audited against Ivonne’s final v4 release; its eight portfolio, turnover, coverage and Table 8 CSVs are byte-identical to v3.
+**Reviewed historical results.** Ivonne’s v4 publication contains all 390 original and 117 update model-years. In the original sample 910 of 1,295 prespecified checks pass and 385 fall outside tolerance. All nine update data checks pass. PR 8 corrects full OLS to −3.3266% for 1987–2016. The transaction-cost extension uses Ivonne’s final v4 handoff, audited by Henry. Its eight portfolio, turnover, coverage and Table 8 CSVs match v3 byte for byte.
 
 ## Team
 
@@ -17,27 +17,41 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 Open the [published ChartBook](https://hanyangliu17.github.io/p12_gu_kelly_xiu_2020/) for the historical results, report PDF, data tours and transaction-cost analysis.
 
-If you received the Git bundle, the [handoff guide](START_HERE.txt) includes PowerShell commands to import it and push the integration branch to the team repository.
+Install Git, **uv**, Python 3.12 and a TeX distribution with `latexmk` and `pdflatex` (or Tectonic). On Ubuntu the TeX packages are `latexmk texlive-latex-extra`. From a clean clone of the graded commit, run the following in Bash or PowerShell.
 
-Run these commands at the repository root. Install **uv**, Python 3.12 and either a working TeX Live installation with `latexmk` or Tectonic. On Windows, run the same commands in PowerShell. Each command uses the root `pyproject.toml` and `uv.lock`.
+```bash
+git clone https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
+cd p12_gu_kelly_xiu_2020
+uv run --locked --python 3.12 python -m doit
+```
 
-| Goal | One command | Data and computation |
+**Open `_output/reviewed-site/replication_tables.xlsx`** for Tables 1, 3, 4, 5, 7 and 8. Its twelve sheets contain the original sample and the update from Ivonne’s v4 [PR #8](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/pull/8). The same numbers appear in `_output/reviewed-site/report.pdf` and the ChartBook at `_output/reviewed-site/index.html`. GitHub Actions also packages the workbook, PDF and audit receipts as `gkx-v4-reviewed-results` on successful builds.
+
+The same source tables are available directly in the [original period](publication/p12/original) and [update period](publication/p12/update) directories. The [v4 handoff archive](publication/p12/handoff/monthly_inputs.zip) contains the nine audited inputs.
+
+### Rebuild within the grading window
+
+The default command runs `review_tables` → `review_report` → `review_site`. It starts from committed historical inputs and works independently of a WRDS login, Midway and any unfinished refit. The first invocation installs the locked dependencies. After installation the build can run offline. To get the workbook and economic results on a machine without TeX, run `uv run --locked --python 3.12 python -m doit review_tables` and open `_output/gkx-reviewed/replication_tables.xlsx`. Installing TeX and rerunning ordinary `doit` adds the PDF and site.
+
+| Input available in a clean clone | What the pipeline does |
+| --- | --- |
+| Monthly forecast counts, decile portfolios and turnover for 1987–2016 and 2017–2025 | Restores a nine-file v4 handoff at `_output/gkx-reviewed/handoff/`, verifies all eight CSVs plus the native v4 run summary against Henry’s independent audit, and checks the calendar against realized monthly counts. |
+| Monthly portfolios, returns and turnover | Recomputes every Table 7 statistic and the return, drawdown, trading and coverage fields in Table 8. Rebuilds trading costs for twelve models at both weights and compares the results with the published cost scenarios. |
+| The reviewed v4 exhibit CSVs and figures | Checks all 37 publication files against v4; checks the six tables and Figure 5 against the applicable paper or data targets. Tables 1, 3, 4 and 5, the Table 8 factor regressions and the research figures use the saved exhibit values for this build. The workbook preserves v4’s released values and rounding. |
+| The two validation ledgers | Re-evaluates all 1,295 original checks and nine update checks. The PDF includes the misses. `validation_audit.json` and `handoff_audit.json` record the checks and their inputs. |
+
+The two periods’ handoff data CSVs are byte-identical across v3 and v4. The restored run summary is byte-for-byte identical to the native v4 summary, including the revised OLS input fingerprint. Its SHA-256 and those of all eight CSVs match Henry’s pinned v4 audit. The ZIP is repackaged for this repository. The research workbook uses all thirteen Table 1 models. The paper’s portfolio exhibits and the cost extension use twelve.
+
+### Independent refit and engineering checks
+
+| Goal | Command from repository root | Output |
 | --- | --- | --- |
-| Rebuild the reviewed historical report, economic results and ChartBook | `uv run --locked --python 3.12 python -m doit review_site` | Uses the repository’s real 1987–2025 aggregate exhibits. PR 8 supplies revised full OLS. PR 7’s 12 cost portfolios use the audited monthly handoff. Output opens at `_output/reviewed-site/index.html`. |
-| Exercise both engines, selection, extension, PDF and site locally | `uv run --locked --python 3.12 python -m doit mode=fixture reproduce` | Fits all 13 models for each author over two synthetic forecast years. No WRDS or cluster account is required. |
-| Independently refit the released Ivonne specification and measure drift | `uv run --locked --python 3.12 python -m doit refit_reviewed` | Fits the 507 appendix model-years from an authorized panel or WRDS; writes all six tables, the fresh cost study, PDF, site and a cell-level comparison under `_output/gkx-reference-refit/`. |
-| Fit the two-engine combined historical estimate | `uv run --locked --python 3.12 python -m doit mode=historical end=2025-12 reproduce` | Obtains licensed inputs via the user's WRDS login and public sources, prepares one panel, runs 507 model-years per author and assembles the selected portfolios. |
-| Run the repository checks, offline two-engine demonstration and reviewed historical publication | `uv run --locked --python 3.12 python -m doit` | Runs both test suites and produces separately labeled historical and synthetic reports. |
+| Refit the released historical specification with licensed inputs | `uv run --locked --python 3.12 python -m doit refit_reviewed` | 507 model-years, the six tables, costs, PDF, site and a cell-level `refit_vs_reviewed.csv` under `_output/gkx-reference-refit/`. |
+| Exercise both implementations on a small synthetic panel | `uv run --locked --python 3.12 python -m doit mode=fixture reproduce` | A separate, labeled demonstration under `_output/unified-fixture/`. |
+| Run both test suites | `uv run --locked --python 3.12 python -m doit tests jerry_tests` | Unit and data-validation results. CI also exercises the fixture and builds the graded historical publication. |
+| Run the exploratory two-engine historical comparison | `uv run --locked --python 3.12 python -m doit mode=historical reproduce` | Per-author forecasts and the selected research portfolio under `_output/unified-historical/`. |
 
-The first invocation installs the locked Python dependencies. Full retraining needs sufficient disk, RAM and runtime for the expanding panel, plus working WRDS and public-source access unless a prepared directory is supplied. The historical command runs locally by default. Its completion time depends on the hardware, resource limits and data access. The group used both local/server compute and Midway. The instructor can use their own machine without access to a group member’s commercial server.
-
-### What the instructor can reproduce
-
-Start with `uv run --locked --python 3.12 python -m doit review_site`. The numerical sources are committed in `publication/p12/{original,update}/`. The task checks the six tables, coverage and Figure 5 data against the historical validation ledger, builds the transaction-cost analysis from the reviewed monthly portfolios and renders the LaTeX report and notebook site. Open `_output/gkx-reviewed/report.pdf`, `_output/reviewed-site/index.html` and `_output/gkx-reviewed/validation_audit.json`. The audit evaluates the saved paper targets, rules and tolerances. It records the 385 original-sample misses. Each period's return-calendar check uses an archived observation because this release omits the monthly filter counts. A fresh fit includes those counts.
-
-For an independent rebuild from stock-month observations, use `refit_reviewed`. It uses Ivonne's appendix specification, annual expanding training windows, zero/one binary features and unscaled neural-network macro inputs. To use the original authorized panel directly, run `uv run --locked --python 3.12 python -m doit prepared=/path/to/prepared refit_reviewed`. Keep the same output directory when resuming interrupted fits. The program verifies the cutoff and panel fingerprint, runs the same period-specific validation, and writes `refit_vs_reviewed.csv` with both values and their numerical difference for each cell. The update is compared with the released update. There are no paper targets for 2017–2025. Provider revisions, input vintages and numerical backends can affect fresh fits. The repository contains the reviewed aggregates; a full licensed teacher-machine refit still requires data access and compute.
-
-Use `mode=historical reproduce` to study the team's two-engine selections and the downstream costs from those selections. The checked-in historical tables come from the independent Ivonne run. The selected historical publication becomes available after a complete two-engine run. The audited PR 7 cost baseline uses the final v4 monthly portfolio handoff; the refit and selection tasks recompute costs from their own resulting portfolios.
+To resume a historical refit, keep the same output directory. An authorized prepared panel can be supplied with `prepared=/path/to/prepared` before `refit_reviewed`. This task uses Ivonne's appendix specification, including zero/one binary features and unscaled neural-network macro inputs, verifies the cutoff and panel fingerprint, and compares every numeric cell against the released results. Hardware and data vintages can affect runtime and fresh estimates. The default submission command can run in a second terminal during training.
 
 ### Optional local access settings
 
@@ -46,7 +60,7 @@ The reviewed build and fixture use no credentials. For licensed or cluster jobs,
 - **WRDS.** With a terminal attached the exporter asks for a missing username, tries PostgreSQL authentication, and asks for a hidden password if the server requests one. Approve any WRDS Duo request on your own device. For unattended jobs, set `WRDS_USERNAME` and use a PostgreSQL password file. Its entry is `wrds-pgdata.wharton.upenn.edu:9737:wrds:YOUR_USERNAME:YOUR_PASSWORD`. The default is `~/.pgpass` with mode 0600 on Unix or `%APPDATA%\postgresql\pgpass.conf` on Windows. `PGPASSFILE` selects a different absolute path. A locally stored `WRDS_PASSWORD` is also supported. An interactive password is held only for the current export.
 - **Midway.** The default build and local refit use your own machine. For the optional sync script, set `MIDWAY_SSH` to your OpenSSH alias or `your-cnetid@midway3.rcc.uchicago.edu`. Set `MIDWAY_RUN` when the campaign belongs to a teammate who has granted you access. OpenSSH handles the password, keys and Duo prompts in the terminal. A Slurm fit runs after logging into the cluster; `MIDWAY_ACCOUNT` and `MIDWAY_PARTITION` are optional defaults, and explicit PyDoit options take precedence.
 
-### Where each task runs
+### How the optional two-engine research workflow runs
 
 1. `unified_data` verifies or constructs Ivonne’s dated, ranked stock-month panel, computes its fingerprint and writes an immutable plan. Use `prepared=/path/to/prepared` to reuse an authorized prepared copy or `snapshot=/path/to/raw` to build from a WRDS export. The run records the eligible universe, raw coverage and return dates once for both implementations.
 2. `unified_fit` runs Ivonne’s estimators in `src/gkx_models.py` and Jerry’s estimators in `replications/jerry/src/gkx/`. Each writes a separate annual directory with forecasts, ablations, selected parameters and a receipt. New fits retain their weights. Jerry’s training keeps restartable validation candidates, ablation progress, and optimizer state for accelerated ENet/GLM fits. The C++ spline/tree and optional CUDA backends must pass their fold checks. Numerical tolerances and Table 1 score accumulation use double precision where specified.
@@ -108,7 +122,7 @@ Archived Table 5 zero-baseline values, Table 3 lag differences and Table 8 turno
 
 ### Course publication
 
-The root `dodo.py`, `chartbook.toml` and `pyproject.toml` define the run graph, dataframes/charts/notebooks and locked environment. CI runs the offline checks. With Settings → Pages → Source set to GitHub Actions, a push to `main` builds and deploys the reviewed historical site. The workflow also supports manual dispatch. For a completed combined historical run, `stage_selected_publication` stages the aggregate inputs under `_output/selected-publication`. The group may review and commit those files as `publication/selected/`, then choose `selected` in the Pages workflow. This staging task copies aggregate report inputs only. Environments, raw stocks, annual forecasts and model weights remain local. The instructor grades the state of `main` 24 hours before the presentation. [Course rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
+The root `dodo.py`, `chartbook.toml` and `pyproject.toml` define the run graph, catalogs and Python environment. With Settings → Pages → Source set to GitHub Actions, the Pages workflow builds the same v4 site on pushes to `main` and on manual dispatch from `main`. The optional `stage_selected_publication` task writes exploratory comparisons locally under `_output/selected-publication`. The instructor grades the commit on `main` 24 hours before the meeting. [Course rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
 
 ### Independent legacy entry points
 
@@ -211,11 +225,9 @@ and a portable executed data tour are registered on the project site.
 | Amit Goyal's website | Welch-Goyal macro predictors | Public |
 | Dacheng Xiu's supporting materials | Characteristic definitions and reference checks | Public, subject to availability |
 
-Validation will check stock-month uniqueness, link validity, availability-date
+Validation checks stock-month uniqueness, link validity, availability-date
 lags, time splits, filter counts, and missingness/coverage over time. Reconcile
-selected characteristics with independent references where available. Set
-tolerances before inspecting replication results. Produce a coverage table
-and an annual coverage figure with explanatory captions.
+selected characteristics with independent references where available. The historical validation ledger records each target and tolerance. The pipeline produces a coverage table and an annual coverage figure with explanatory captions.
 
 Raw licensed data, passwords, tokens, and local `.env` files must stay outside
 Git. The fixture and public-input workflows run without data access credentials.
@@ -244,11 +256,7 @@ To change the research assumptions (fees in bps; include zero):
 uv run --locked python -m doit transaction_costs cost_bps=0,10,30,60 cost_output=_output/cost_alternative
 ```
 
-The default offline command `uv run --locked python -m doit` runs tests,
-a labeled synthetic end-to-end study and the reviewed historical extension.
-Use `uv run --locked python -m doit pdf site` for a wholly synthetic report
-and notebook under `_output/gkx-fixture` and `docs/`. Synthetic outputs are
-not evidence about real investments.
+The default command builds the reviewed v4 release. To run the separate synthetic study explicitly, use `uv run --locked python -m doit mode=fixture reproduce`.
 
 ### Historical inputs
 
@@ -328,8 +336,7 @@ CPU workers. Set `GKX_COURSE_JOBS` to adjust this. Once training is complete,
 the runner builds both reports and sites, writes an `acceptance.log` for each
 original-sample comparison and writes `update/acceptance.log` for the updated
 sample's data checks. Exit code 3 means at least one numerical check failed.
-Set `GKX_COURSE_FINALIZE=1` to verify the full artifacts, stage the local
-`publication/p12` bundle, and update `docs/` at the end of this historical run.
+Set `GKX_COURSE_FINALIZE=1` to stage a separate candidate under `_output/course-candidate/` after a historical run passes acceptance.
 While fitting GBRT, the serial runner stores its float64 training and validation
 matrices in a temporary disk directory within the original output. Run it on
 a filesystem with enough space for those matrices.
