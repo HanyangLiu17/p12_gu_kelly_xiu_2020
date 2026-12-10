@@ -15,6 +15,8 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 ## Reproduce the project
 
+Open the [published ChartBook](https://hanyangliu17.github.io/p12_gu_kelly_xiu_2020/) for the historical results, report PDF, data tours and transaction-cost analysis.
+
 If you received the Git bundle, the [handoff guide](START_HERE.txt) includes PowerShell commands to import it and push the integration branch to the team repository.
 
 Run these commands at the repository root. Install **uv**, Python 3.12 and either a working TeX Live installation with `latexmk` or Tectonic. On Windows, run the same commands in PowerShell. Each command uses the root `pyproject.toml` and `uv.lock`.
@@ -445,6 +447,8 @@ checksum, panel overlap and feature-level rank correlations.
 
 ## Collaboration and submission
 
+See the [seven-step workflow](WORKFLOW.md) for the handoffs, the [step workspaces](steps/README.md) for checks and output links, and the [project status](PROJECT_STATUS.md) for remaining submission items.
+
 Use feature branches and pull requests. Each PR must be reviewed by another
 group member before merging. Each member should author a merged PR and review
 a teammate's PR. Everyone should understand the full pipeline.
@@ -452,7 +456,7 @@ a teammate's PR. Everyone should understand the full pipeline.
 The graded version is `main` as it stands 24 hours before the final meeting.
 The final project must run from a clean clone following this README alone.
 
-The `Publish historical ChartBook` workflow deploys the reviewed appendix snapshot on pushes to `main` once Pages is configured to use GitHub Actions. It can also be dispatched manually. To stage those inputs from a complete two-period
+The `Publish historical ChartBook` workflow deploys the reviewed appendix snapshot to GitHub Pages on pushes to `main`. It can also be dispatched manually. To stage those inputs from a complete two-period
 historical `appendix` run, stage in a new directory first; use the aggregate export command below and review
 the generated files before committing the publication package.
 
