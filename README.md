@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Reviewed historical results.** Ivonne’s v4 publication contains all 390 original and 117 update model-years. In the original sample 910 of 1,295 prespecified checks pass and 385 fall outside tolerance. All nine update data checks pass. PR 8 corrects full OLS to −3.3266% for 1987–2016. The transaction-cost handoff retains its v3 data provenance.
+**Reviewed historical results.** Ivonne’s v4 publication contains all 390 original and 117 update model-years. In the original sample 910 of 1,295 prespecified checks pass and 385 fall outside tolerance. All nine update data checks pass. PR 8 corrects full OLS to −3.3266% for 1987–2016. The transaction-cost handoff is now independently audited against Ivonne’s final v4 release; its eight portfolio, turnover, coverage and Table 8 CSVs are byte-identical to v3.
 
 ## Team
 
@@ -35,7 +35,7 @@ Start with `uv run --locked --python 3.12 python -m doit review_site`. The numer
 
 For an independent rebuild from stock-month observations, use `refit_reviewed`. It uses Ivonne's appendix specification, annual expanding training windows, zero/one binary features and unscaled neural-network macro inputs. To use the original authorized panel directly, run `uv run --locked --python 3.12 python -m doit prepared=/path/to/prepared refit_reviewed`. Keep the same output directory when resuming interrupted fits. The program verifies the cutoff and panel fingerprint, runs the same period-specific validation, and writes `refit_vs_reviewed.csv` with both values and their numerical difference for each cell. The update is compared with the released update. There are no paper targets for 2017–2025. Provider revisions, input vintages and numerical backends can affect fresh fits. The repository contains the reviewed aggregates; a full licensed teacher-machine refit still requires data access and compute.
 
-Use `mode=historical reproduce` to study the team's two-engine selections and the downstream costs from those selections. The checked-in historical tables come from the independent Ivonne run. The selected historical publication becomes available after a complete two-engine run. The audited PR 7 cost baseline uses the v3 monthly portfolio handoff; the refit and selection tasks recompute costs from their own resulting portfolios.
+Use `mode=historical reproduce` to study the team's two-engine selections and the downstream costs from those selections. The checked-in historical tables come from the independent Ivonne run. The selected historical publication becomes available after a complete two-engine run. The audited PR 7 cost baseline uses the final v4 monthly portfolio handoff; the refit and selection tasks recompute costs from their own resulting portfolios.
 
 ### Optional local access settings
 

@@ -40,6 +40,13 @@ the original aggregate exhibits from the complete unrounded handoff. The full
 team handoff and raw licensed data stay outside Git. Validating aggregates does
 not independently verify individual security holdings or training checkpoints.
 
+The current pin uses Ivonne's final **v4** handoff (publication commit
+`e5b1873fe26cdc06226003912b3afcdbb645f784`). All eight portfolio, turnover,
+forecast-count and Table 8 CSVs across the two periods match v3 byte for byte.
+The v4 source summary includes the full OLS correction and revised log-drawdown
+validation (910 of 1,295 original-sample checks). Full OLS is not one of our
+twelve portfolio strategies, so the Extension's numerical results are unchanged.
+
 One strategy invests +1 and -1 dollar in the two legs per reference capital
 dollar. The input full-trading amount includes purchases and sales, after drift:
 

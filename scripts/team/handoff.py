@@ -1,4 +1,4 @@
-"""Reconcile Ivonne's monthly handoff with the committed v3 publication."""
+"""Reconcile Ivonne's audited monthly handoff with the committed historical publication."""
 
 import argparse
 import hashlib
@@ -84,7 +84,11 @@ def audit(handoff, publication):
             def read(name):
                 return archive.read(f"{prefix}{period}/{name}.csv")
 
-            if read("table_08") != (publication / period / "table_08.csv").read_bytes():
+            # Git may normalize text to CRLF on Windows. Preserve exact content
+            # comparison after normalizing only line endings.
+            if read("table_08").replace(b"\r\n", b"\n") != (
+                publication / period / "table_08.csv"
+            ).read_bytes().replace(b"\r\n", b"\n"):
                 raise ValueError(f"{period} Table 8 differs from the published file")
             counts, portfolios, turnover, risk = (
                 pd.read_csv(io.BytesIO(read(k)))
