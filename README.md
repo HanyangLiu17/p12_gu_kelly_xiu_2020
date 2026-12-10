@@ -15,6 +15,8 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 ## Reproduce the project
 
+Open the [published ChartBook](https://hanyangliu17.github.io/p12_gu_kelly_xiu_2020/) for the historical results, report PDF, data tours and transaction-cost analysis.
+
 Install Git, **uv**, Python 3.12 and a TeX distribution with `latexmk` and `pdflatex` (or Tectonic). On Ubuntu the TeX packages are `latexmk texlive-latex-extra`. From a clean clone of the graded commit, run the following in Bash or PowerShell.
 
 ```bash
@@ -22,8 +24,6 @@ git clone https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
 cd p12_gu_kelly_xiu_2020
 uv run --locked --python 3.12 python -m doit
 ```
-
-While reviewing PR #9 before merge, run `git switch --track origin/jiarui/unified-replication` after cloning and before running doit.
 
 **Open `_output/reviewed-site/replication_tables.xlsx`** for Tables 1, 3, 4, 5, 7 and 8. Its twelve sheets contain the original sample and the update from Ivonne’s v4 [PR #8](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/pull/8). The same numbers appear in `_output/reviewed-site/report.pdf` and the ChartBook at `_output/reviewed-site/index.html`. GitHub Actions also packages the workbook, PDF and audit receipts as `gkx-v4-reviewed-results` on successful builds.
 
@@ -454,6 +454,8 @@ checksum, panel overlap and feature-level rank correlations.
 
 ## Collaboration and submission
 
+See the [seven-step workflow](WORKFLOW.md) for the handoffs, the [step workspaces](steps/README.md) for checks and output links, and the [project status](PROJECT_STATUS.md) for remaining submission items.
+
 Use feature branches and pull requests. Each PR must be reviewed by another
 group member before merging. Each member should author a merged PR and review
 a teammate's PR. Everyone should understand the full pipeline.
@@ -461,7 +463,7 @@ a teammate's PR. Everyone should understand the full pipeline.
 The graded version is `main` as it stands 24 hours before the final meeting.
 The final project must run from a clean clone following this README alone.
 
-The `Publish historical ChartBook` workflow deploys the reviewed appendix snapshot on pushes to `main` once Pages is configured to use GitHub Actions. It can also be dispatched manually. To stage those inputs from a complete two-period
+The `Publish historical ChartBook` workflow deploys the reviewed appendix snapshot to GitHub Pages on pushes to `main`. It can also be dispatched manually. To stage those inputs from a complete two-period
 historical `appendix` run, stage in a new directory first; use the aggregate export command below and review
 the generated files before committing the publication package.
 
