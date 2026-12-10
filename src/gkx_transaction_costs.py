@@ -29,6 +29,10 @@ TABLE_NAMES = (
     "benchmark_comparison",
     "period_decomposition",
     "flat_signal_performance",
+    "robustness_model_status",
+    "robustness_summary",
+    "robustness_conditional",
+    "robustness_calendar",
     "average_cost_reconciliation",
 )
 PLOT_NAMES = (
@@ -59,6 +63,10 @@ REVIEW_FILES = (
     "period_decomposition.csv",
     "flat_signal_diagnostic.csv",
     "flat_signal_performance.csv",
+    "robustness_model_status.csv",
+    "robustness_summary.csv",
+    "robustness_conditional.csv",
+    "robustness_calendar.csv",
     "average_cost_reconciliation.csv",
     *(f"{name}.png" for name in PLOT_NAMES),
 )
@@ -221,6 +229,19 @@ def run(
         cost_model="fixed gross exposure +1/-1 per unit reference capital; fees charged to actual two-way traded dollars; no trading feedback",
         relative_benchmark="OLS-3",
         hac_lags=3,
+        flat_signal_robustness={
+            "primary_scope": "all_models",
+            "comparison_scope": "never_flat",
+            "model_selection": "fixed across both periods; complete flags and no observed flat forecasts",
+            "calendar": "reuse the primary common months without changes to portfolio holdings or trades",
+            "conditional_benchmark": "OLS-3 on exactly the same selected dates as each model",
+            "excluded_transition": "current month is nonflat but the previous calendar month's forecast was flat or unknown",
+            "never_flat_models": sorted(
+                tables["robustness_model_status"].loc[
+                    tables["robustness_model_status"].flag_status.eq("never_flat"), "model"
+                ].tolist()
+            ),
+        },
     )
     output.mkdir(parents=True, exist_ok=True)
     receipt = output / "run_summary.json"

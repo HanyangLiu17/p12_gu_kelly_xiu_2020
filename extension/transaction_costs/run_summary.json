@@ -119,5 +119,23 @@
   "comparison_calendar": "common finite gross returns and full trade amounts across all portfolio models and both weights",
   "cost_model": "fixed gross exposure +1/-1 per unit reference capital; fees charged to actual two-way traded dollars; no trading feedback",
   "relative_benchmark": "OLS-3",
-  "hac_lags": 3
+  "hac_lags": 3,
+  "flat_signal_robustness": {
+    "primary_scope": "all_models",
+    "comparison_scope": "never_flat",
+    "model_selection": "fixed across both periods; complete flags and no observed flat forecasts",
+    "calendar": "reuse the primary common months without changes to portfolio holdings or trades",
+    "conditional_benchmark": "OLS-3 on exactly the same selected dates as each model",
+    "excluded_transition": "current month is nonflat but the previous calendar month's forecast was flat or unknown",
+    "never_flat_models": [
+      "NN1",
+      "NN2",
+      "NN3",
+      "NN4",
+      "NN5",
+      "OLS-3",
+      "PCR",
+      "RF"
+    ]
+  }
 }

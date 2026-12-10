@@ -64,6 +64,13 @@ OLS-3 benchmark. It is a fixed-strategy stress test, not a cost-aware model fit.
    neither returns in those months nor low turnover establish forecast skill.
    Security-specific spreads, borrowing, financing, market impact, portfolio
    redesign and capacity are not modeled.
+6. Test the sensitivity of the main conclusions to flat forecasts. Repeat the
+   model-level comparison using a fixed subset with known, nonflat forecasts
+   throughout both periods while retaining the original common calendar.
+   Examine affected models on their own nonflat months against OLS-3 on the
+   same dates, with an additional check excluding transitions from flat
+   forecasts. This is a retrospective diagnostic of the existing trades;
+   the primary analysis retains all twelve strategies.
 
 ### One research workflow
 
@@ -76,7 +83,7 @@ same results. Original contributions remain in Git history.
 | --- | --- |
 | `publication/p12/transaction_cost_inputs/` | Reviewed monthly portfolio-level input, source hashes and full handoff audit |
 | `src/gkx_cost_inputs.py`, `src/gkx_handoff_audit.py` | Input validation, calendars, coverage, Table 8 reconciliation and provenance |
-| `src/gkx_costs.py` | Unified numerical engine for all models; costs, paths, model-family comparisons, benchmark premiums and period changes |
+| `src/gkx_costs.py` | Unified numerical engine for all models; costs, paths, model-family comparisons, benchmark premiums, period changes and flat-signal robustness |
 | `src/gkx_average_costs.py` | Independent arithmetic-average identity used as validation, not a second report |
 | `src/gkx_transaction_costs.py`, `src/gkx_cost_report.py` | Task entry point and generated findings, exhibits and LaTeX chapter |
 | `extension/transaction_costs/README.md` | Method, input schema, output definitions and reproduction instructions |

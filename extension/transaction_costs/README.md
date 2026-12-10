@@ -53,6 +53,35 @@ calendar. Unknown inception turnover is not a zero trade. No fee feeds back
 into a subsequent portfolio weight. No short borrow, financing, market impact,
 security-specific costs or cost-aware portfolio optimization is estimated.
 
+## Robustness to flat forecasts
+
+All twelve portfolios remain in the primary analysis. A flat forecast assigns
+the same prediction to every eligible stock; deterministic tie-breaking can
+then produce long-short holdings without a cross-sectional ranking signal.
+
+We use three complementary diagnostics, without changing holdings, historical
+trades or the proportional cost assumption:
+
+1. Classify each model over both periods using the observed monthly flat-signal
+   flag. For the main robustness check, retain the fixed model set with complete
+   flags and no observed flat forecast anywhere in either period. Reuse each
+   period's full primary common calendar and calculate the same turnover/return
+   associations, scenario success counts, net-return changes and NN4-versus-OLS-3
+   comparisons. Unknown flags cannot qualify a model for this subset.
+2. For affected models only, compare full, nonflat and nonflat-with-nonflat-prior
+   months. The prior flag refers to the preceding calendar month across the
+   original/update boundary. Benchmark each conditional model against OLS-3
+   on exactly the same selected dates. These selected-date returns and fees are
+   unchanged realized trades rather than a hypothetical cash position or a
+   reoptimized strategy. Conditional samples differ across models.
+3. Count the common months that remain if every model is required to be nonflat,
+   including the stricter current-and-prior condition. This calendar check
+   quantifies how deleting dates can select a different market regime; the
+   date-trimmed sample is not used in the primary or fixed-subset results.
+
+The model subset is a retrospective diagnostic of dependence on flat forecasts,
+not an ex-ante model selection rule or a test of the upstream training process.
+
 ## Generated data and exhibits
 
 | File | Interpretation |
@@ -65,6 +94,10 @@ security-specific costs or cost-aware portfolio optimization is estimated.
 | `benchmark_comparison.csv` | Net premiums vs same-fee OLS-3, gross premiums, extra trade and cost, relative crossings and classifications, paired HAC intervals |
 | `period_decomposition.csv` | Update minus original mean gross, cost savings and net change on the same fee grid |
 | `flat_signal_diagnostic.csv`, `flat_signal_performance.csv` | Flag prevalence and conditional summaries, without changing strategy or holdings |
+| `robustness_model_status.csv` | Flat-forecast status for every model across both periods, including unknown flags |
+| `robustness_summary.csv` | Primary vs fixed never-flat model comparison for both weighting schemes and all fees, on the same dates |
+| `robustness_conditional.csv` | Affected-model sensitivity across three conditions, with date-matched OLS-3 premiums |
+| `robustness_calendar.csv` | Common-calendar attrition if all flat or transition months were omitted |
 | `average_cost_reconciliation.csv` | Independent average identity on exactly the same matched dates |
 | `run_summary.json` | Source identity, scenario configuration and verification counts |
 | `FINDINGS.md`, `extension_section.tex` | Findings and generated research chapter |

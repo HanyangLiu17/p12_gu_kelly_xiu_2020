@@ -484,12 +484,277 @@ def flat_signal_performance(monthly):
     )
 
 
+def flat_signal_robustness(monthly, summary, benchmark):
+    """Test the main comparison on a fixed subset with fully known nonflat signals.
+
+    Select models once across both periods and both weightings, but keep the
+    *original* common return/turnover calendar. Conditional estimates for
+    affected models instead retain their observed trades on selected months,
+    including the actual preceding holdings. They are not new trading rules,
+    and their differing calendars should not be used to rank those models.
+    """
+    # One forecast flag per model/month, independent of portfolio weighting.
+    # Unknown observations must not qualify a model as never-flat. A model
+    # with observed flat signals is affected even if other flags are missing.
+    flags = monthly.loc[
+        monthly.cost_bps.eq(0), [*BASE_KEYS, "flat_signal", "comparable"]
+    ]
+    flags = (
+        flags.groupby(["period", "target_date", "model"], sort=False)
+        .agg(
+            observations=("flat_signal", "size"),
+            known=("flat_signal", "count"),
+            unique_known=("flat_signal", "nunique"),
+            any_flat=("flat_signal", "any"),
+            comparable=("comparable", "all"),
+        )
+        .reset_index()
+    )
+    if flags.unique_known.gt(1).any():
+        raise ValueError("Flat-signal flag disagrees across weightings")
+    flags["flag"] = pd.array(flags.any_flat, dtype="boolean")
+    flags.loc[~flags.any_flat & flags.known.ne(flags.observations), "flag"] = pd.NA
+    flags["fully_known"] = flags.known.eq(flags.observations)
+
+    # Shift calendar dates by exactly one month, rather than shifting rows on
+    # the comparable calendar. In particular, a true December observation may
+    # be needed for the January update even if their period labels differ.
+    previous = flags[["model", "target_date", "flag"]].copy()
+    if previous.duplicated(["model", "target_date"]).any():
+        raise ValueError("Overlapping forecast dates across evaluation periods")
+    previous["target_date"] += pd.offsets.MonthEnd(1)
+    flags = flags.merge(
+        previous.rename(columns={"flag": "prior_flag"}),
+        on=["model", "target_date"],
+        how="left",
+        validate="one_to_one",
+    )
+    flags["nonflat"] = flags.flag.eq(False).fillna(False)
+    flags["nonflat_with_nonflat_prior"] = flags.nonflat & flags.prior_flag.eq(
+        False
+    ).fillna(False)
+    model_status = []
+    for model, part in flags.groupby("model", sort=True):
+        affected = bool(part.any_flat.any())
+        model_status.append(
+            {
+                "model": model,
+                "flag_status": (
+                    "flat_observed"
+                    if affected
+                    else "never_flat" if part.fully_known.all() else "unknown"
+                ),
+                "n_months": len(part),
+                "known_months": int(part.fully_known.sum()),
+                "flat_months": int(part.any_flat.sum()),
+            }
+        )
+    status = pd.DataFrame(model_status)
+    never_flat = set(status.loc[status.flag_status.eq("never_flat"), "model"])
+    affected = set(status.loc[status.flag_status.eq("flat_observed"), "model"])
+
+    # Calendar attrition is diagnostic, not the preferred robustness sample.
+    # Do not remove dates from observations of the fixed never-flat subset.
+    eligible = flags.loc[flags.comparable]
+    dates = (
+        eligible.groupby(["period", "target_date"], sort=False)
+        .agg(
+            known_all=("fully_known", "all"),
+            any_flat=("any_flat", "any"),
+            all_nonflat=("nonflat", "all"),
+            all_nonflat_with_nonflat_prior=("nonflat_with_nonflat_prior", "all"),
+        )
+        .reset_index()
+    )
+    calendar = (
+        dates.groupby("period", sort=False)
+        .agg(
+            common_months=("target_date", "size"),
+            known_all_flags_months=("known_all", "sum"),
+            any_flat_months=("any_flat", "sum"),
+            all_nonflat_months=("all_nonflat", "sum"),
+            all_nonflat_with_nonflat_prior_months=(
+                "all_nonflat_with_nonflat_prior",
+                "sum",
+            ),
+        )
+        .reset_index()
+    )
+    # Explicit zero counts for periods without any comparable observations.
+    calendar = (
+        pd.DataFrame({"period": flags.period.unique()})
+        .merge(calendar, how="left", on="period", validate="one_to_one")
+        .fillna(0)
+    )
+    for col in calendar.columns.drop("period"):
+        calendar[col] = calendar[col].astype(int)
+    retained = (
+        dates.loc[dates.all_nonflat]
+        .groupby("period", sort=False)
+        .agg(
+            first_all_nonflat_month=("target_date", "min"),
+            last_all_nonflat_month=("target_date", "max"),
+        )
+        .reset_index()
+    )
+    calendar = calendar.merge(retained, on="period", validate="one_to_one", how="left")
+
+    overview = []
+    scopes = {"all_models": set(status.model), "never_flat": never_flat}
+    for scope, models in scopes.items():
+        if not models:
+            continue
+        selected = summary.loc[summary.model.isin(models)]
+        changes = period_decomposition(selected)
+        ordered = [m for m in MODEL_ORDER if m in models]
+        ordered += sorted(models.difference(ordered))
+        for (period, weighting, fee), part in selected.groupby(
+            ["period", "weighting", "cost_bps"], sort=False
+        ):
+            if part.common_months.nunique() != 1 or len(part) != len(models):
+                raise ValueError("Robustness subset must preserve the common calendar")
+            trade, gross = part.mean_traded_fraction, part.mean_gross
+            nn_order = [f"NN{i}" for i in range(1, 6)]
+            nn = part.set_index("model").mean_traded_fraction.reindex(nn_order).dropna()
+            monotonic = (
+                nn.is_monotonic_increasing or nn.is_monotonic_decreasing
+                if len(nn) > 1
+                else pd.NA
+            )
+            nn4 = part.loc[part.model.eq("NN4")]
+            comparison = benchmark.loc[
+                benchmark.period.eq(period)
+                & benchmark.weighting.eq(weighting)
+                & benchmark.cost_bps.eq(fee)
+                & benchmark.model.eq("NN4")
+            ]
+            pair = changes.loc[
+                changes.weighting.eq(weighting) & changes.cost_bps.eq(fee)
+            ]
+            nn4_change = pair.loc[pair.model.eq("NN4")]
+            row = {
+                "scope": scope,
+                "period": period,
+                "weighting": weighting,
+                "cost_bps": fee,
+                "models": len(models),
+                "model_names": ",".join(ordered),
+                "common_months": int(part.common_months.iloc[0]),
+                "positive_gross_models": (
+                    int(gross.gt(0).sum()) if gross.notna().all() else np.nan
+                ),
+                "positive_net_models": (
+                    int(part.mean_net.gt(0).sum())
+                    if part.mean_net.notna().all()
+                    else np.nan
+                ),
+                "pearson_turnover_mean_return": (
+                    trade.corr(gross)
+                    if trade.nunique() > 1 and gross.nunique() > 1
+                    else np.nan
+                ),
+                "spearman_turnover_mean_return": (
+                    trade.rank().corr(gross.rank())
+                    if trade.nunique() > 1 and gross.nunique() > 1
+                    else np.nan
+                ),
+                "nn_turnover_monotonic": monotonic,
+                "nn4_mean_gross": nn4.mean_gross.iloc[0] if len(nn4) else np.nan,
+                "nn4_mean_net": nn4.mean_net.iloc[0] if len(nn4) else np.nan,
+                "nn4_mean_traded_fraction": (
+                    nn4.mean_traded_fraction.iloc[0] if len(nn4) else np.nan
+                ),
+                "nn4_net_premium": (
+                    comparison.net_premium.iloc[0]
+                    if len(nn4) and BENCHMARK in models and len(comparison)
+                    else np.nan
+                ),
+                "models_net_declined": (
+                    int(pair.net_change.lt(0).sum())
+                    if period == "update"
+                    and len(pair) == len(models)
+                    and pair.net_change.notna().all()
+                    else np.nan
+                ),
+            }
+            for field in ("gross_change", "cost_savings", "net_change"):
+                row["nn4_" + field] = (
+                    nn4_change[field].iloc[0]
+                    if period == "update" and len(nn4_change)
+                    else np.nan
+                )
+            overview.append(row)
+
+    # Compare each affected model with the original OLS-3 return on EXACTLY
+    # the same months. Conditioning does not simulate sitting out flat months.
+    conditional_columns = [
+        *GROUPS,
+        "condition",
+        "months",
+        "mean_traded_fraction",
+        "mean_gross",
+        "mean_net",
+        "benchmark_mean_net",
+        "net_premium",
+        "net_sharpe",
+    ]
+    conditional = []
+    actual = monthly.loc[monthly.comparable].merge(
+        flags[
+            ["period", "target_date", "model", "nonflat", "nonflat_with_nonflat_prior"]
+        ],
+        on=["period", "target_date", "model"],
+        how="left",
+        validate="many_to_one",
+    )
+    ref_keys = ["period", "weighting", "cost_bps", "target_date"]
+    reference = actual.loc[actual.model.eq(BENCHMARK), ref_keys + ["net_return"]]
+    actual = actual.loc[actual.model.isin(affected)].merge(
+        reference.rename(columns={"net_return": "benchmark_net"}),
+        on=ref_keys,
+        how="left",
+        validate="many_to_one",
+    )
+    for key, part in actual.groupby(GROUPS, sort=False):
+        for condition in ("all", "nonflat", "nonflat_with_nonflat_prior"):
+            chosen = part if condition == "all" else part.loc[part[condition]]
+            net = chosen.net_return
+            vol = net.std(ddof=1)
+            ref = chosen.benchmark_net
+            conditional.append(
+                dict(zip(GROUPS, key, strict=True))
+                | {
+                    "condition": condition,
+                    "months": len(chosen),
+                    "mean_traded_fraction": chosen.traded_fraction.mean(),
+                    "mean_gross": chosen.gross_return.mean(),
+                    "mean_net": net.mean(),
+                    "benchmark_mean_net": ref.mean() if ref.notna().all() else np.nan,
+                    "net_premium": (net - ref).mean() if ref.notna().all() else np.nan,
+                    "net_sharpe": (
+                        np.sqrt(12) * net.mean() / vol
+                        if net.nunique() > 1 and vol > 0
+                        else np.nan
+                    ),
+                }
+            )
+    return {
+        "robustness_model_status": status,
+        "robustness_summary": pd.DataFrame(overview),
+        "robustness_conditional": pd.DataFrame(
+            conditional, columns=conditional_columns
+        ),
+        "robustness_calendar": calendar,
+    }
+
+
 def analyze_costs(baseline, cost_grid=DEFAULT_COST_GRID):
     """Apply one common-calendar engine and return every research dataframe."""
     monthly = apply_costs(baseline, cost_grid=cost_grid)
     summary, paths = summarize_costs(monthly)
     performance, association = turnover_performance(summary)
     zero = monthly.loc[monthly.cost_bps.eq(0)]
+    benchmark = benchmark_comparison(monthly)
     return {
         "cost_monthly": monthly,
         "cost_summary": summary,
@@ -497,9 +762,10 @@ def analyze_costs(baseline, cost_grid=DEFAULT_COST_GRID):
         "turnover_performance": performance,
         "turnover_return_association": association,
         "flat_signal_diagnostic": flat_signal_diagnostic(zero),
-        "benchmark_comparison": benchmark_comparison(monthly),
+        "benchmark_comparison": benchmark,
         "period_decomposition": period_decomposition(summary),
         "flat_signal_performance": flat_signal_performance(monthly),
+        **flat_signal_robustness(monthly, summary, benchmark),
     }
 
 

@@ -192,6 +192,10 @@ COST_TOUR_INPUTS = (
     "benchmark_comparison.csv",
     "period_decomposition.csv",
     "flat_signal_diagnostic.csv",
+    "robustness_model_status.csv",
+    "robustness_summary.csv",
+    "robustness_conditional.csv",
+    "robustness_calendar.csv",
     "average_cost_reconciliation.csv",
     "run_summary.json",
 )
@@ -206,6 +210,10 @@ COST_DATAFRAMES = (
     "period_decomposition",
     "flat_signal_diagnostic",
     "flat_signal_performance",
+    "robustness_model_status",
+    "robustness_summary",
+    "robustness_conditional",
+    "robustness_calendar",
     "average_cost_reconciliation",
 )
 
@@ -949,6 +957,32 @@ def _cost_notebook(staging):
                            cost_savings=lambda a:100*a.cost_savings,
                            net_change=lambda a:100*a.net_change
                        ).round(3)
+        """)),
+            markdown(
+                "## Robustness to flat forecast signals\n\n"
+                "Keep all model forecasts as the primary analysis. The fixed subset "
+                "of models with complete flags and no flat month anywhere in either "
+                "period is a diagnostic on the original common calendar. The "
+                "conditional checks evaluate each affected model against OLS-3 on its "
+                "own selected dates and retain its actual trades. Their results do "
+                "not constitute a new strategy or compare models on a common calendar."
+            ),
+            code(dedent("""\
+            status = pd.read_csv(data / "robustness_model_status.csv")
+            display(status)
+            rob = pd.read_csv(data / "robustness_summary.csv")
+            selected = rob.loc[rob.weighting.eq("VW") & rob.cost_bps.eq(highest),
+                ["scope","period","models","common_months","positive_net_models",
+                 "pearson_turnover_mean_return","spearman_turnover_mean_return"]]
+            display(selected.round(3))
+            attrition = pd.read_csv(data / "robustness_calendar.csv")
+            display(attrition)
+            cond = pd.read_csv(data / "robustness_conditional.csv")
+            fields = ["period","model","condition","months","mean_traded_fraction",
+                      "mean_net","net_premium","net_sharpe"]
+            shown = cond.loc[cond.weighting.eq("VW") & cond.cost_bps.eq(highest), fields].copy()
+            shown[["mean_traded_fraction","mean_net","net_premium"]] *= 100
+            shown.round(3)
         """)),
         ]
     )
