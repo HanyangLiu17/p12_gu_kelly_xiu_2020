@@ -17,6 +17,7 @@ RETRYABLE = {"TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "BOOT_FAIL"}
 
 def pending_receipts(output):
     held = set()
+    no_progress = defaultdict(int)
     for receipt in sorted((output / "submissions").glob("*.json")):
         rec = read(receipt)
         indices = set(range(len(rec["pairs"])))
@@ -37,11 +38,21 @@ def pending_receipts(output):
                     continue
                 m = re.fullmatch(re.escape(rec["job"]) + r"_(\d+)", fields[1])
                 if m and fields[2].split()[0].rstrip("+") in RETRYABLE:
-                    indices.discard(int(m.group(1)))
+                    i = int(m.group(1))
+                    indices.discard(i)
+                    y, model = rec["pairs"][i]
+                    progress = output / "work" / f"{y}-{model}"
+                    saved = any(
+                        p.stat().st_mtime > rec["created"]
+                        for pattern in ("*.state", "*.pkl")
+                        for p in progress.rglob(pattern)
+                    )
+                    if not saved:
+                        no_progress[(y, model)] += 1
         # A successful, failed or uncertain previous submission requires inspection.
         # Timeout/OOM/eviction may resume from its persisted candidate/solver state.
         held.update(tuple(rec["pairs"][i]) for i in indices)
-    return held
+    return held | {pair for pair, attempts in no_progress.items() if attempts >= 3}
 
 
 def main():
@@ -58,16 +69,16 @@ def main():
     p.add_argument("--cache-mib", type=int, default=2048)
     p.add_argument("--presort-gib", type=int, default=24)
     p.add_argument("--partition", default="caslake")
-    p.add_argument("--hours", type=int, default=8)
+    p.add_argument("--hours", type=int)
     p.add_argument("--memory-gib", type=int)
     p.add_argument("--cpus", type=int)
     a = p.parse_args()
     run = a.run.resolve()
     output = a.output.resolve()
     if (
-        min(a.parallel, a.max_iter, a.hours) < 1
+        min(a.parallel, a.max_iter) < 1
         or min(a.cache_mib, a.presort_gib) < 0
-        or any(x is not None and x < 1 for x in [a.cpus, a.memory_gib])
+        or any(x is not None and x < 1 for x in [a.cpus, a.memory_gib, a.hours])
     ):
         p.error("Invalid resource or iteration limit")
     if output == run or output.is_relative_to(run):
@@ -131,9 +142,23 @@ def main():
                 read(run / "policy.json") if (run / "policy.json").is_file() else {}
             )
             account = policy.get("account", "finm32800")
-            resources = policy.get("classes", {}).get(
-                "NN" if m.startswith("NN") else m, [8, 120, 24]
+            classes = policy.get("classes", {})
+            default = {
+                "ENet": [6, 80, 24],
+                "GLM": [8, 120, 36],
+                "GBRT": [2, 112, 48],
+                "NN": [8, 96, 24],
+            }
+            category = "NN" if m.startswith("NN") else m
+            resources = classes.get(
+                category, default.get(category, classes.get("light", [8, 120, 24]))
             )
+            ceiling = (
+                policy.get("partitions", {})
+                .get(a.partition, {})
+                .get("ceiling_hours", 48)
+            )
+            hours = a.hours or min(resources[2], ceiling)
             args = [
                 "sbatch",
                 "--parsable",
@@ -150,7 +175,7 @@ def main():
                 "--mem",
                 f"{a.memory_gib or resources[1]}G",
                 "--time",
-                f"{a.hours}:00:00",
+                f"{int(hours)}:00:00",
                 "--output",
                 str(logdir / (tag + "-%A_%a.log")),
                 "--chdir",
