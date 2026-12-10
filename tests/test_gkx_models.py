@@ -60,8 +60,12 @@ def test_all_models_generate_forecasts_and_importance(panel):
     results = fit(panel, importance=True)
     assert results.selection["model"].tolist() == list(MODEL_NAMES)
     assert results.selection["forecast_rows"].eq(36).all()
-    assert results.selection["train_rows"].eq(72).all()
-    assert results.selection["validation_rows"].eq(72).all()
+    ols_row = results.selection.query("model == 'OLS'")
+    other_rows = results.selection.query("model != 'OLS'")
+    assert ols_row["train_rows"].eq(144).all()
+    assert ols_row["validation_rows"].eq(0).all()
+    assert other_rows["train_rows"].eq(72).all()
+    assert other_rows["validation_rows"].eq(72).all()
     assert len(results.predictions) == 36 * len(MODEL_NAMES)
     assert not results.predictions.duplicated(["permno", "target_date", "model"]).any()
     assert np.isfinite(results.predictions["prediction"]).all()
@@ -183,4 +187,45 @@ def test_macro_standardization_makes_linear_models_scale_invariant(panel):
     )
     np.testing.assert_allclose(
         base.importance["importance"], scaled.importance["importance"], atol=1e-5
+    )
+
+
+def test_linear_fit_gram_falls_back_to_qr_on_near_null_and_cancellation():
+    """Verify the p>16 Gram shortcut falls back to QR on weak directions and cancellation."""
+    rng = np.random.default_rng(123)
+    n, p = 200, 17
+    x = rng.normal(size=(n, p))
+    # Weak but valid singular direction (1e-7 * s_max, strictly above QR's 1e-10 cutoff).
+    x[:, -1] = 1e-7 * rng.normal(size=n)
+    true_beta = np.ones(p, dtype=np.float64)
+    y = (x @ true_beta).astype(np.float64)
+
+    fit_lin, stats_lin = gkx_models._linear_fit(x, y, delta=1e9, steps=5)
+    fit_qr, rk_qr, _ = gkx_models._blocked_wls(x, y, None, cond=1e-10)
+    assert stats_lin["solver"] == "qr"
+    assert stats_lin["effective_rank"] == rk_qr == p
+    np.testing.assert_allclose(fit_lin.predict(x), fit_qr.predict(x), atol=1e-10)
+
+    # Majority down-weighted branch (len(down) > n // 4) with weak direction.
+    fit_maj, stats_maj = gkx_models._linear_fit(x, y, delta=0.1, steps=5)
+    assert stats_maj["solver"] == "qr"
+    assert stats_maj["effective_rank"] == p
+
+    # Catastrophic cancellation: final column supported only on two opposite-sign
+    # outlier rows orthogonal to other columns, so only those two rows get w~5e-17.
+    x_cancel = rng.normal(size=(n, p))
+    x_cancel[:2, :-1] = 0.0
+    x_cancel[:, -1] = 0.0
+    x_cancel[:2, -1] = 1.0
+    y_cancel = x_cancel[:, :-1] @ np.ones(p - 1)
+    y_cancel[0] += 1e16
+    y_cancel[1] -= 1e16
+    fit_c, stats_c = gkx_models._linear_fit(x_cancel, y_cancel, delta=0.5, steps=3)
+    assert stats_c["solver"] == "qr"
+    assert stats_c["effective_rank"] == p
+
+    # Stricter cond must not fail or index an empty spectrum in the Gram helper.
+    assert (
+        gkx_models._gram_wls_from_cov(np.eye(p), np.ones(p), np.zeros(p), 0.0, cond=2.0)
+        is None
     )

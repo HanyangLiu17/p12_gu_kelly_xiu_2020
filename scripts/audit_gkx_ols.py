@@ -39,13 +39,15 @@ def score_checkpoints(checkpoints):
     for year in range(1987, 2017):
         directory = checkpoints / str(year) / "OLS"
         selection = json.loads((directory / "selection.json").read_text())
-        if (selection["model"], selection["year"], selection["profile"]) != (
-            "OLS",
-            year,
-            "course",
-        ):
-            raise ValueError(f"Expected a course OLS checkpoint for {year}")
-        start_years[year] = selection["first_validation_year"]
+        if (selection["model"], selection["year"]) != ("OLS", year) or selection[
+            "profile"
+        ] not in {"course", "appendix"}:
+            raise ValueError(f"Expected a course or appendix OLS checkpoint for {year}")
+        start_years[year] = (
+            year
+            if selection.get("validation_rows", 0) == 0
+            else selection["first_validation_year"]
+        )
         fit = pd.read_parquet(
             directory / "predictions.parquet",
             columns=["target_date", "excess_return", "prediction"],

@@ -327,17 +327,114 @@ def _blocked_wls(x, y, weights=None, cond=1e-10, device="cpu"):
     return _Linear(beta, float(mean_y - mean_x @ beta)), int(rank), condition
 
 
-def _linear_fit(x, y, delta, steps, device="cpu"):
-    """Fit Huber regression by IRLS using streaming QR to avoid Gram squaring."""
+def _gram_wls_from_cov(covariance, rhs, mean_x, mean_y, cond=1e-10):
+    """Solve centered WLS from covariance only when strictly full-rank and well-conditioned."""
+    covariance = 0.5 * (covariance + covariance.T)
+    values, vectors = eigh(covariance)
+    largest = max(float(values[-1]), 0.0)
+    if largest <= 0.0:
+        return None
+    # Gram squaring squares cond(X); accept only strictly full-rank systems with
+    # cond(X) <= 1e5 and strictly above any caller cutoff, otherwise fall back to QR.
+    effective_cond = max(float(cond), 1e-5)
+    if float(values[0]) <= largest * (effective_cond**2):
+        return None
+    beta = vectors @ ((vectors.T @ rhs) / values)
+    condition = float(np.sqrt(largest / float(values[0])))
+    return _Linear(beta, float(mean_y - mean_x @ beta)), int(len(values)), condition
+
+
+def _gram_wls_from_sums(total, sum_x, sum_y, cross_x, cross_y, cond=1e-10):
+    """Form centered covariance from Gram sums and solve if strictly well-conditioned."""
+    if total <= 0.0:
+        return None
+    mean_x = sum_x / total
+    mean_y = sum_y / total
+    covariance = cross_x / total - np.outer(mean_x, mean_x)
+    rhs = cross_y / total - mean_x * mean_y
+    return _gram_wls_from_cov(covariance, rhs, mean_x, mean_y, cond=cond)
+
+
+def _linear_fit(x, y, delta, steps, device="cpu", cond=1e-10):
+    """Fit Huber regression by IRLS using fast Gram updates with streaming QR fallback."""
+    n, p = x.shape
+    use_gram = p > 16 and float(cond) <= 1e-5
+    base_sum_x = base_sum_y = base_cross_x = base_cross_y = base_diag = None
+    if use_gram:
+        base_sum_x = np.zeros(p, dtype=np.float64)
+        base_sum_y = 0.0
+        base_cross_x = np.zeros((p, p), dtype=np.float64)
+        base_cross_y = np.zeros(p, dtype=np.float64)
+        for start in range(0, n, CHUNK_ROWS):
+            index = slice(start, start + CHUNK_ROWS)
+            block = x[index].astype(np.float64)
+            target = y[index].astype(np.float64)
+            base_sum_x += block.sum(axis=0)
+            base_sum_y += float(target.sum())
+            base_cross_x += block.T @ block
+            base_cross_y += block.T @ target
+        base_diag = np.diag(base_cross_x).copy()
     weights = None
-    fitted = np.full(len(y), float(np.mean(y, dtype=np.float64)), dtype=np.float64)
+    fitted = np.full(n, float(np.mean(y, dtype=np.float64)), dtype=np.float64)
     converged = False
     iterations = 0
     rank = 0
     condition = float("nan")
+    solver = "qr"
     for step in range(1, steps + 1):
         iterations = step
-        fit, rank, condition = _blocked_wls(x, y, weights, device=device)
+        solved = None
+        if use_gram:
+            if weights is None:
+                solved = _gram_wls_from_sums(
+                    float(n),
+                    base_sum_x,
+                    base_sum_y,
+                    base_cross_x,
+                    base_cross_y,
+                    cond=cond,
+                )
+            else:
+                down = np.flatnonzero(weights < 1.0)
+                if len(down) <= n // 4:
+                    delta_w = 1.0 - weights[down].astype(np.float64)
+                    w_tot = float(n) - float(delta_w.sum())
+                    w_sx = base_sum_x.copy()
+                    w_sy = base_sum_y
+                    w_xx = base_cross_x.copy()
+                    w_xy = base_cross_y.copy()
+                    for start in range(0, len(down), CHUNK_ROWS):
+                        sel = down[start : start + CHUNK_ROWS]
+                        dw = delta_w[start : start + CHUNK_ROWS]
+                        block = x[sel].astype(np.float64)
+                        target = y[sel].astype(np.float64)
+                        weighted = dw[:, None] * block
+                        w_sx -= weighted.sum(axis=0)
+                        w_sy -= float(dw @ target)
+                        w_xx -= block.T @ weighted
+                        w_xy -= block.T @ (dw * target)
+                    # Reject subtraction if any active column lost >99% of its unweighted
+                    # energy, avoiding catastrophic cancellation on tiny weights.
+                    sub_diag = np.diag(w_xx)
+                    if w_tot > 0.0 and not np.any(
+                        (base_diag > 0.0) & (sub_diag <= 1e-2 * base_diag)
+                    ):
+                        solved = _gram_wls_from_sums(
+                            w_tot, w_sx, w_sy, w_xx, w_xy, cond=cond
+                        )
+                else:
+                    cov, rhs, mean_x, mean_y = _crossproducts(x, y, weights)
+                    solved = _gram_wls_from_cov(cov, rhs, mean_x, mean_y, cond=cond)
+            if solved is None:
+                use_gram = False
+        if solved is not None:
+            fit, rank, condition = solved
+            solver = "gram"
+        else:
+            fit, rank, condition = _blocked_wls(
+                x, y, weights, cond=cond, device=device
+            )
+            solver = "qr"
         previous = fitted
         fitted = fit.predict(x).astype(np.float64)
         rms_change = float(np.sqrt(np.mean(np.square(previous - fitted))))
@@ -351,6 +448,7 @@ def _linear_fit(x, y, delta, steps, device="cpu"):
         "converged": converged,
         "effective_rank": rank,
         "condition_number": condition if np.isfinite(condition) else None,
+        "solver": solver,
     }
 
 
@@ -1510,12 +1608,18 @@ def fit_predict(
     design_scratch = os.environ.get("GKX_DESIGN_SCRATCH")
     needs_glm_parts = "GLM" in names and (use_fused_splines or design_scratch)
 
-    def build_design(rows, macro_stats=None):
+    def build_design(rows, macro_stats=None, design_levels=None):
+        active_levels = levels if design_levels is None else design_levels
         if design_scratch:
             return _disk_design(
-                rows, design_columns, design_macros, levels, design_scratch, macro_stats
+                rows,
+                design_columns,
+                design_macros,
+                active_levels,
+                design_scratch,
+                macro_stats,
             )
-        return _design(rows, design_columns, design_macros, levels, macro_stats)
+        return _design(rows, design_columns, design_macros, active_levels, macro_stats)
 
     nn_macro_scale = os.environ.get("GKX_NN_MACRO_SCALE") == "1"
     scaled_models = (
@@ -1523,7 +1627,9 @@ def fit_predict(
         if nn_macro_scale
         else MACRO_SCALED_MODELS
     )
-    macro_modes = {name in scaled_models for name in names if name != "OLS-3"}
+    macro_modes = {
+        name in scaled_models for name in names if name not in {"OLS", "OLS-3"}
+    }
     single_design_mode = len(macro_modes) <= 1
     default_scaled = next(iter(macro_modes), False) if single_design_mode else False
 
@@ -1566,115 +1672,171 @@ def fit_predict(
         active_scaled = None
         x = vx = tx = training_parts = neural_parts = None
         for name in names:
-            if name == "OLS-3":
-                want_scaled = (
-                    active_scaled if active_scaled is not None else default_scaled
-                )
-            else:
-                want_scaled = name in scaled_models
-            if active_scaled != want_scaled:
-                # Release previous design before switching macro scaling mode.
-                x = vx = tx = training_parts = neural_parts = None
-                stats = macro_stats if want_scaled else None
-                x = build_design(train, stats)
-                compact_neural = use_compact_neural and (
-                    x.nbytes
-                    + len(valid_y) * x.shape[1] * x.itemsize
-                    + train_y.nbytes
-                    > torch.cuda.mem_get_info()[0] - NEURAL_CUDA_WORKSPACE
-                )
-                if needs_glm_parts or compact_neural or use_compact_enet:
-                    training_parts = _compact_predictor_parts(
-                        train, design_columns, design_macros, levels, stats
-                    )
-                vx = build_design(valid, stats)
-                if compact_neural:
-                    neural_parts = (
-                        training_parts,
-                        _compact_predictor_parts(
-                            valid, design_columns, design_macros, levels, stats
-                        ),
-                    )
-                tx = _design(test, design_columns, design_macros, levels, stats)
-                active_scaled = want_scaled
-                if single_design_mode:
-                    del train, valid
             model_importance = []
-            # The sparse benchmark omits both interactions and industry dummies.
-            if name == "OLS-3":
-                sparse_columns = [
-                    design_columns.index(feature) for feature in BASELINE_FEATURES
-                ]
-                fit_x, score_x, test_x = (
-                    np.ascontiguousarray(value[:, sparse_columns])
-                    for value in (x, vx, tx)
+            if name == "OLS":
+                # Full OLS has no validation-tuned hyperparameters, so fit on all
+                # pre-test observations (training + validation) to match GKX Table 1.
+                ols_rows = (
+                    np.concatenate((train_rows, validation_rows))
+                    if profile == "diagnostic"
+                    else (train_mask | validation_mask)
                 )
-            else:
-                fit_x, score_x, test_x = x, vx, tx
-            best, parameters, loss = None, None, float("inf")
-            with threadpool_limits(limits=jobs):
-                candidates = _fit_candidates(
-                    name,
-                    fit_x,
-                    train_y,
-                    score_x,
-                    valid_y,
-                    profile,
-                    seed + year * 100,
-                    jobs,
-                    device,
-                    spline_parts=training_parts if name == "GLM" else None,
-                    linear_parts=(
-                        training_parts if name == "ENet" and use_compact_enet else None
-                    ),
-                    neural_parts=neural_parts if name.startswith("NN") else None,
-                )
-                if name in {"PLS", "PCR", "ENet"}:
-                    materialized = list(candidates)
-                    if materialized:
-                        losses = _batch_linear_validation_losses(
-                            [item[0] for item in materialized], score_x, valid_y
-                        )
-                        for (fitted, params), score in zip(materialized, losses):
-                            score_val = float(score)
-                            if score_val < loss:
-                                best, parameters, loss = fitted, params, score_val
-                elif name == "GLM":
-                    materialized = list(candidates)
-                    if materialized:
-                        losses = _batch_spline_validation_losses(
-                            [item[0] for item in materialized], score_x, valid_y
-                        )
-                        for (fitted, params), score in zip(materialized, losses):
-                            score_val = float(score)
-                            if score_val < loss:
-                                best, parameters, loss = fitted, params, score_val
+                ols_train = work.iloc[ols_rows]
+                ols_y = realized[ols_rows]
+                if industry_codes is None:
+                    ols_sic = ols_train["sic2"].dropna()
+                    ols_levels = tuple(sorted(ols_sic[ols_sic > 0].unique()))
                 else:
-                    for fitted, params in candidates:
-                        score = _validation_loss(valid_y, _predict(fitted, score_x))
-                        if score < loss:
-                            best, parameters, loss = fitted, params, score
-                if best is None:
-                    raise RuntimeError(
-                        f"{name} {year} produced no finite validation forecast"
-                    )
-                prediction = _predict(best, test_x)
-                if not np.isfinite(prediction).all():
-                    raise RuntimeError(
-                        f"{name} {year} produced non-finite out-of-sample forecasts"
-                    )
-                if importance and name not in {"OLS", "OLS-3"}:
-                    ix, iy = fit_x, train_y
-                    if importance_rows is not None and len(iy) > importance_rows:
-                        random = np.random.default_rng(seed + year)
-                        subsample = np.sort(
-                            random.choice(len(iy), size=importance_rows, replace=False)
+                    ols_levels = tuple(industry_codes)
+                ols_stats = (
+                    _macro_standardization(ols_train, design_macros)
+                    if name in scaled_models
+                    else None
+                )
+                ols_x = build_design(ols_train, ols_stats, ols_levels)
+                ols_tx = _design(
+                    test, design_columns, design_macros, ols_levels, ols_stats
+                )
+                with threadpool_limits(limits=jobs):
+                    best, parameters = next(
+                        _fit_candidates(
+                            name,
+                            ols_x,
+                            ols_y,
+                            None,
+                            None,
+                            profile,
+                            seed + year * 100,
+                            jobs,
+                            device,
                         )
-                        ix, iy = ix[subsample], iy[subsample]
-                    for kind, variable, value in _importance(
-                        best, ix, iy, features, macro_names, levels
-                    ):
-                        model_importance.append((year, name, kind, variable, value))
+                    )
+                    prediction = _predict(best, ols_tx)
+                    if not np.isfinite(prediction).all():
+                        raise RuntimeError(
+                            f"{name} {year} produced non-finite out-of-sample forecasts"
+                        )
+                fit_train_rows = len(ols_y)
+                fit_validation_rows = 0
+                fit_industry_dummies = len(ols_levels)
+                loss = None
+                del ols_x, ols_tx, ols_train
+            else:
+                if name == "OLS-3":
+                    want_scaled = (
+                        active_scaled if active_scaled is not None else default_scaled
+                    )
+                else:
+                    want_scaled = name in scaled_models
+                if active_scaled != want_scaled:
+                    # Release previous design before switching macro scaling mode.
+                    x = vx = tx = training_parts = neural_parts = None
+                    stats = macro_stats if want_scaled else None
+                    x = build_design(train, stats)
+                    compact_neural = use_compact_neural and (
+                        x.nbytes
+                        + len(valid_y) * x.shape[1] * x.itemsize
+                        + train_y.nbytes
+                        > torch.cuda.mem_get_info()[0] - NEURAL_CUDA_WORKSPACE
+                    )
+                    if needs_glm_parts or compact_neural or use_compact_enet:
+                        training_parts = _compact_predictor_parts(
+                            train, design_columns, design_macros, levels, stats
+                        )
+                    vx = build_design(valid, stats)
+                    if compact_neural:
+                        neural_parts = (
+                            training_parts,
+                            _compact_predictor_parts(
+                                valid, design_columns, design_macros, levels, stats
+                            ),
+                        )
+                    tx = _design(test, design_columns, design_macros, levels, stats)
+                    active_scaled = want_scaled
+                    if single_design_mode:
+                        del train, valid
+                # The sparse benchmark omits both interactions and industry dummies.
+                if name == "OLS-3":
+                    sparse_columns = [
+                        design_columns.index(feature) for feature in BASELINE_FEATURES
+                    ]
+                    fit_x, score_x, test_x = (
+                        np.ascontiguousarray(value[:, sparse_columns])
+                        for value in (x, vx, tx)
+                    )
+                else:
+                    fit_x, score_x, test_x = x, vx, tx
+                best, parameters, loss = None, None, float("inf")
+                with threadpool_limits(limits=jobs):
+                    candidates = _fit_candidates(
+                        name,
+                        fit_x,
+                        train_y,
+                        score_x,
+                        valid_y,
+                        profile,
+                        seed + year * 100,
+                        jobs,
+                        device,
+                        spline_parts=training_parts if name == "GLM" else None,
+                        linear_parts=(
+                            training_parts
+                            if name == "ENet" and use_compact_enet
+                            else None
+                        ),
+                        neural_parts=neural_parts if name.startswith("NN") else None,
+                    )
+                    if name in {"PLS", "PCR", "ENet"}:
+                        materialized = list(candidates)
+                        if materialized:
+                            losses = _batch_linear_validation_losses(
+                                [item[0] for item in materialized], score_x, valid_y
+                            )
+                            for (fitted, params), score in zip(materialized, losses):
+                                score_val = float(score)
+                                if score_val < loss:
+                                    best, parameters, loss = fitted, params, score_val
+                    elif name == "GLM":
+                        materialized = list(candidates)
+                        if materialized:
+                            losses = _batch_spline_validation_losses(
+                                [item[0] for item in materialized], score_x, valid_y
+                            )
+                            for (fitted, params), score in zip(materialized, losses):
+                                score_val = float(score)
+                                if score_val < loss:
+                                    best, parameters, loss = fitted, params, score_val
+                    else:
+                        for fitted, params in candidates:
+                            score = _validation_loss(valid_y, _predict(fitted, score_x))
+                            if score < loss:
+                                best, parameters, loss = fitted, params, score
+                    if best is None:
+                        raise RuntimeError(
+                            f"{name} {year} produced no finite validation forecast"
+                        )
+                    prediction = _predict(best, test_x)
+                    if not np.isfinite(prediction).all():
+                        raise RuntimeError(
+                            f"{name} {year} produced non-finite out-of-sample forecasts"
+                        )
+                    if importance and name not in {"OLS", "OLS-3"}:
+                        ix, iy = fit_x, train_y
+                        if importance_rows is not None and len(iy) > importance_rows:
+                            random = np.random.default_rng(seed + year)
+                            subsample = np.sort(
+                                random.choice(
+                                    len(iy), size=importance_rows, replace=False
+                                )
+                            )
+                            ix, iy = ix[subsample], iy[subsample]
+                        for kind, variable, value in _importance(
+                            best, ix, iy, features, macro_names, levels
+                        ):
+                            model_importance.append((year, name, kind, variable, value))
+                fit_train_rows = len(train_y)
+                fit_validation_rows = len(valid_y)
+                fit_industry_dummies = 0 if name == "OLS-3" else len(levels)
             forecasts.append(
                 test.loc[:, [*KEYS, "excess_return", *metadata]].assign(
                     model=name, prediction=prediction
@@ -1685,11 +1847,11 @@ def fit_predict(
                     "year": year,
                     "model": name,
                     "validation_mse": loss,
-                    "train_rows": len(train_y),
-                    "validation_rows": len(valid_y),
+                    "train_rows": fit_train_rows,
+                    "validation_rows": fit_validation_rows,
                     "forecast_rows": len(test),
                     "first_validation_year": start,
-                    "industry_dummies": 0 if name == "OLS-3" else len(levels),
+                    "industry_dummies": fit_industry_dummies,
                     "profile": profile,
                     "parameters": parameters,
                     **sample_metadata,
