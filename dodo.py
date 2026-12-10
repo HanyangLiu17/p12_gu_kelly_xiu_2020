@@ -28,6 +28,10 @@ COST_HANDOFF = get_var("cost_handoff")
 COST_TURNOVER_UNITS = get_var("turnover_units")
 COST_SOURCE_REF = get_var("cost_source_ref")
 COST_PREVIEW = get_var("cost_preview", "0")
+COST_PUBLICATION = Path(get_var("cost_publication", ROOT / "publication/p12"))
+COST_AUDIT_OUTPUT = Path(
+    get_var("cost_audit_output", config("OUTPUT_DIR") / "v3_handoff_audit.json")
+)
 COST_OUTPUT = Path(get_var("cost_output", config("OUTPUT_DIR") / "monthly_costs"))
 COST_FIXTURE = config("OUTPUT_DIR") / "monthly_cost_fixture"
 RUN_LABEL = PROFILE if MODE == "historical" and PROFILE != "course" else MODE
@@ -103,12 +107,18 @@ REPORT_INPUTS = (
     "table_05.csv",
     "table_07.csv",
     "table_08.csv",
+    "table_costs.csv",
+    "cost_sensitivity.csv",
     "table_coverage.csv",
     "coverage_yearly.csv",
     "validation.csv",
     "figure_04.png",
+    "figure_04_data.csv",
     "figure_05.png",
+    "figure_05_data.csv",
     "figure_09.png",
+    "figure_09.csv",
+    "figure_costs.png",
     "figure_coverage.png",
 )
 EXHIBIT_PATHS = [
@@ -212,6 +222,99 @@ def task_monthly_costs():
     }
 
 
+def task_audit_final_handoff():
+    """Verify the complete final v3 aggregate handoff against the staged tables."""
+    from gkx_cost_inputs import HANDOFF_FILES
+
+    if not COST_HANDOFF or not COST_SOURCE_REF:
+        return {"actions": [(_require_cost_handoff,)], "verbosity": 2}
+    public_inputs = ["run_summary.json"] + [
+        f"{period}/{name}"
+        for period in ("original", "update")
+        for name in (
+            "table_01.csv",
+            "table_07.csv",
+            "table_08.csv",
+            "table_costs.csv",
+            "validation.csv",
+        )
+    ]
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_handoff_audit.py"),
+                "--handoff",
+                COST_HANDOFF,
+                "--publication",
+                str(COST_PUBLICATION),
+                "--publication-ref",
+                COST_SOURCE_REF,
+                "--out",
+                str(COST_AUDIT_OUTPUT),
+            ]
+        ],
+        "file_dep": [str(Path(COST_HANDOFF) / name) for name in HANDOFF_FILES]
+        + [str(COST_PUBLICATION / name) for name in public_inputs]
+        + [str(SRC / "gkx_handoff_audit.py"), str(SRC / "gkx_cost_inputs.py")],
+        "targets": [str(COST_AUDIT_OUTPUT)],
+        "uptodate": [config_changed({"source_ref": COST_SOURCE_REF})],
+        "verbosity": 2,
+    }
+
+
+def task_average_costs_v3():
+    """Regenerate Sally's native-average cost comparison from staged v3 Table 8."""
+    from gkx_cost_publication import AVERAGE_FILES
+
+    destination = Path(
+        get_var("average_cost_output", config("OUTPUT_DIR") / "average_costs_v3")
+    )
+    source = get_var("cost_source_ref", "0256d3f74c2dbc5b945556d3f758e75fdcffe826")
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_average_costs.py"),
+                "--publication",
+                str(COST_PUBLICATION),
+                "--out",
+                str(destination),
+                "--turnover-units",
+                "one-way",
+                "--source-ref",
+                source,
+            ]
+        ],
+        "file_dep": [
+            str(COST_PUBLICATION / "run_summary.json"),
+            *[
+                str(COST_PUBLICATION / period / "table_08.csv")
+                for period in ("original", "update")
+            ],
+            str(SRC / "gkx_average_costs.py"),
+        ],
+        "targets": [str(destination / name) for name in AVERAGE_FILES],
+        "uptodate": [config_changed({"source": source})],
+        "verbosity": 2,
+    }
+
+
+def task_verify_cost_publication():
+    """Check the committed v3 cost results against the current aggregate tables."""
+    return {
+        "actions": [
+            [
+                sys.executable,
+                str(SRC / "gkx_cost_publication.py"),
+                "--publication",
+                str(COST_PUBLICATION),
+            ]
+        ],
+        "verbosity": 2,
+    }
+
+
 def _require_cost_handoff():
     raise ValueError(
         "Supply cost_handoff=PATH, turnover_units=one-way or buys-plus-sells, and cost_source_ref=RUN_ID; see extension/monthly_costs/README.md"
@@ -277,9 +380,15 @@ def task_study():
             "gkx_cost_fixture",
             "gkx_monthly_costs",
             "gkx_monthly_cost_report",
+            "gkx_handoff_audit",
+            "gkx_cost_publication",
         }
     ]
-    dependencies += [str(SRC / "settings.py"), str(ROOT / "uv.lock")]
+    dependencies += [
+        str(SRC / "settings.py"),
+        str(ROOT / "uv.lock"),
+        str(ROOT / "data_manual" / "gkx" / "published_cells.csv"),
+    ]
     if MODE == "historical":
         training = [
             sys.executable,

@@ -62,7 +62,17 @@ def _monthly_features(stocks):
             "turn": np.nan,
         }
     )
-    data["indmom"] = data.mom12m.groupby([stocks.date, stocks.sic2]).transform("mean")
+    peer_sic2 = stocks.sic2.where(stocks.sic2.gt(0))
+    if "exchcd" in stocks and "market_cap" in stocks:
+        eligible = stocks.exchcd.isin((1, 2, 3)) & stocks.market_cap.gt(0)
+        if "is_active" in stocks:
+            eligible &= stocks.is_active.eq(True)
+        if "securitytype" in stocks:
+            eligible &= stocks.securitytype.eq("EQTY")
+        eligible_mom = data.mom12m.where(eligible)
+    else:
+        eligible_mom = data.mom12m
+    data["indmom"] = eligible_mom.groupby([stocks.date, peer_sic2]).transform("mean")
     if {"price", "volume"}.issubset(stocks):
         prev_month = months - months.groupby(stocks.permno).shift() == 1
         value = stocks.price.abs() * stocks.volume
@@ -96,7 +106,7 @@ def _daily_observations(daily):
         raise ValueError(
             "CRSP daily history must have unique, nonmissing permno–date keys"
         )
-    for name in ("bid", "ask", "volume", "shares", "price", "ret"):
+    for name in ("high", "low", "bid", "ask", "volume", "shares", "price", "ret"):
         if name not in daily:
             daily[name] = np.nan
     return daily.sort_values(["permno", "date"], ignore_index=True)
@@ -105,10 +115,21 @@ def _daily_observations(daily):
 def _daily_features(daily):
     dollars = daily.price.abs() * daily.volume
     turnover = _ratio(daily.volume, daily.shares)
-    spreads = _ratio(daily.ask - daily.bid, (daily.ask + daily.bid) / 2)
+    # Match legacy CRSP ASKHI/BIDLO (used by GHZ baspread): prefer intraday
+    # trade high/low when valid, falling back to closing ask/bid on quote-only
+    # records or legacy snapshots without high/low columns.
+    hl_valid = daily.high.ge(daily.low) & daily.low.gt(0)
+    ba_valid = daily.ask.ge(daily.bid) & daily.bid.gt(0)
+    if "dlyprcflg" in daily:
+        use_hl = hl_valid & daily.dlyprcflg.ne("BA")
+    else:
+        use_hl = hl_valid
+    upper = daily.high.where(use_hl, daily.ask.where(ba_valid))
+    lower = daily.low.where(use_hl, daily.bid.where(ba_valid))
+    spreads = _ratio(upper - lower, (upper + lower) / 2)
     monthly = daily.assign(
         date=daily.date.dt.to_period("M").dt.to_timestamp("M"),
-        spread=spreads.where(daily.ask.ge(daily.bid) & daily.bid.gt(0)),
+        spread=spreads.where(upper.ge(lower) & lower.gt(0)),
         log_dollar_volume=_log_positive(dollars),
         daily_turn=turnover,
         amihud=_ratio(daily.ret.abs(), dollars),
@@ -348,7 +369,19 @@ def terminal_month_returns(missing, daily, market):
 
 def _market_year(item, *, daily, market, cache):
     year, group = item
-    columns = ("permno", "date", "ret", "price", "volume", "shares", "bid", "ask")
+    columns = (
+        "permno",
+        "date",
+        "ret",
+        "price",
+        "volume",
+        "shares",
+        "high",
+        "low",
+        "bid",
+        "ask",
+        "dlyprcflg",
+    )
     start, end = group.date.min(), group.date.max()
     cached = cache / f"{start:%Y%m}-{end:%Y%m}.parquet" if cache is not None else None
     if cached is not None and cached.is_file():

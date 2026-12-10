@@ -23,6 +23,7 @@ RESULT_FILES = (
     "cost_paths.csv",
     "turnover_performance.csv",
     "turnover_return_association.csv",
+    "flat_signal_diagnostic.csv",
     "table8_reconciliation.csv",
     "cost_run_summary.json",
     "RESULTS.html",
@@ -196,6 +197,32 @@ def turnover_performance(summary):
     return baseline, pd.DataFrame(rows)
 
 
+def flat_signal_diagnostic(monthly):
+    """Flag when forecast rankings carry no cross-sectional information.
+
+    Preserve the original strategy and evaluation months. This is descriptive
+    only; dropping such months would change the investment experiment.
+    """
+    rows = []
+    for (period, weighting, model), part in monthly.groupby(GROUPS[:3], sort=False):
+        known = part.flat_signal.notna()
+        flat = part.flat_signal.eq(True).fillna(False)
+        rows.append(
+            {
+                "period": period,
+                "model": model,
+                "weighting": weighting,
+                "flag_known_months": int(known.sum()),
+                "flat_signal_months": int(flat.sum()) if known.all() else np.nan,
+                "common_flat_signal_months": (
+                    int((flat & part.comparable).sum()) if known.all() else np.nan
+                ),
+                "common_months": int(part.comparable.sum()),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def run(
     handoff_dir, output, *, turnover_units, source_ref, fixture=False, preview=False
 ):
@@ -234,6 +261,7 @@ def run(
     monthly = apply_costs(handoff.monthly)
     summary, paths = summarize_costs(monthly)
     comparison, association = turnover_performance(summary)
+    flat_signals = flat_signal_diagnostic(handoff.monthly)
     output.mkdir(parents=True, exist_ok=True)
     tables = {
         "cost_monthly": monthly,
@@ -241,6 +269,7 @@ def run(
         "cost_paths": paths,
         "turnover_performance": comparison,
         "turnover_return_association": association,
+        "flat_signal_diagnostic": flat_signals,
         "table8_reconciliation": handoff.reconciliation,
     }
     for name, frame in tables.items():
@@ -253,6 +282,15 @@ def run(
         "cost_model": "fixed-trade proportional cost, gross exposure 2 per unit reference capital",
         "table8_checks_passed": int(handoff.reconciliation.passed.sum()),
         "table8_checks_total": len(handoff.reconciliation),
+        "flat_signal_months": {
+            period: {
+                row.model: int(row.flat_signal_months)
+                for row in part.loc[
+                    part.weighting.eq("VW") & part.flat_signal_months.notna()
+                ].itertuples()
+            }
+            for period, part in flat_signals.groupby("period")
+        },
         "common_months": {
             period: int(group.loc[group.comparable, "target_date"].nunique())
             for period, group in handoff.monthly.groupby("period")

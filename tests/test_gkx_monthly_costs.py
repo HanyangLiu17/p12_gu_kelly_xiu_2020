@@ -226,6 +226,72 @@ def test_missing_handoff_files_and_explicit_units(tmp_path):
         _load(tmp_path, "guess")
 
 
+def test_v3_full_turnover_is_preferred_and_reconciled(tmp_path):
+    write_handoff(tmp_path)
+    for period in PERIODS:
+        _edit(
+            tmp_path,
+            f"{period}/turnover_monthly.csv",
+            lambda f: f.assign(full_turnover=2 * f.turnover),
+        )
+        _edit(
+            tmp_path,
+            f"{period}/table_08.csv",
+            lambda f: f.assign(full_turnover_pct=2 * f.turnover_pct),
+        )
+        _edit(
+            tmp_path,
+            f"{period}/portfolio_monthly.csv",
+            lambda f: f.assign(flat_signal=f.model.eq("ENet")),
+        )
+    bundle = _load(tmp_path)
+    assert bundle.metadata["explicit_full_turnover"] == {
+        "original": True,
+        "update": True,
+    }
+    assert bundle.reconciliation.passed.all() and len(bundle.reconciliation) == 80
+    assert_series_equal(
+        bundle.monthly.traded_fraction, bundle.monthly.full_turnover, check_names=False
+    )
+    assert bundle.monthly.loc[bundle.monthly.model.eq("ENet"), "flat_signal"].all()
+    with pytest.raises(ValueError, match="full_turnover disagrees"):
+        _load(tmp_path, "buys-plus-sells")
+    _edit(
+        tmp_path,
+        "original/turnover_monthly.csv",
+        lambda f: f.assign(full_turnover=f.full_turnover + 0.001),
+    )
+    with pytest.raises(ValueError, match="full_turnover disagrees"):
+        _load(tmp_path)
+
+
+def test_v3_reject_mismatched_aggregate_full_turnover(tmp_path):
+    write_handoff(tmp_path)
+    _edit(
+        tmp_path,
+        "update/turnover_monthly.csv",
+        lambda f: f.assign(full_turnover=2 * f.turnover),
+    )
+    _edit(
+        tmp_path,
+        "update/table_08.csv",
+        lambda f: f.assign(full_turnover_pct=f.turnover_pct + 1),
+    )
+    with pytest.raises(ValueError, match="Table 8 reconciliation"):
+        _load(tmp_path)
+
+
+def test_v3_reject_invalid_flat_signal(tmp_path):
+    write_handoff(tmp_path)
+    _edit(
+        tmp_path,
+        "update/portfolio_monthly.csv",
+        lambda f: f.assign(flat_signal="unknown"),
+    )
+    with pytest.raises(ValueError, match="flat_signal"):
+        _load(tmp_path)
+
+
 def test_provider_preview_is_explicit_and_not_overwritten(tmp_path):
     source = tmp_path / "handoff"
     write_handoff(source)
@@ -347,6 +413,10 @@ def test_direct_compatibility_with_replication_exports(tmp_path):
         fixture=True,
     )
     assert bundle.reconciliation.passed.all()
+    assert bundle.metadata["explicit_full_turnover"] == {
+        "original": True,
+        "update": True,
+    }
     assert len(bundle.monthly) == 12 * 8
     assert bundle.monthly.loc[bundle.monthly.comparable].groupby(
         "period"

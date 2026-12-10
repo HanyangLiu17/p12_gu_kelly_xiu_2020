@@ -128,6 +128,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--profile", choices=("course", "diagnostic"), default="course")
+    parser.add_argument(
+        "--profile", choices=("course", "appendix", "diagnostic"), default="course"
+    )
     args = parser.parse_args()
     stage(args.source, args.output, args.profile)

@@ -1,0 +1,17 @@
+period,model,weighting,flag_known_months,flat_signal_months,common_flat_signal_months,common_months
+original,OLS-3,VW,360,0,0,359
+original,OLS-3,EW,360,0,0,359
+original,ENet,VW,360,24,24,359
+original,ENet,EW,360,24,24,359
+original,NN3,VW,360,0,0,359
+original,NN3,EW,360,0,0,359
+original,NN4,VW,360,0,0,359
+original,NN4,EW,360,0,0,359
+update,OLS-3,VW,108,0,0,108
+update,OLS-3,EW,108,0,0,108
+update,ENet,VW,108,12,12,108
+update,ENet,EW,108,12,12,108
+update,NN3,VW,108,0,0,108
+update,NN3,EW,108,0,0,108
+update,NN4,VW,108,0,0,108
+update,NN4,EW,108,0,0,108

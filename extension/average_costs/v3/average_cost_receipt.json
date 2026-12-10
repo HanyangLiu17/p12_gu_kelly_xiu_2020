@@ -1,0 +1,19 @@
+{
+  "profile": "appendix",
+  "source_ref": "0256d3f74c2dbc5b945556d3f758e75fdcffe826",
+  "turnover_units": "one-way",
+  "explicit_full_turnover": true,
+  "table8_sha256": {
+    "original": "34941e22b012e2777a8fffd5fd25ea20864d39319735e1ac6a3f46f81e9939d4",
+    "update": "0665933caf68e12788cbdfef9b86ed0434d959aa6d21f17ac5062477824a9e87"
+  },
+  "cost_bps": [
+    0,
+    5,
+    10,
+    25,
+    50
+  ],
+  "scenarios": 240,
+  "calendar": "native Table 8 averages; may differ from matched-month calendar"
+}

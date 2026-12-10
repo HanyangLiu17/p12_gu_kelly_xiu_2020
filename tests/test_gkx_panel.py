@@ -45,7 +45,7 @@ def test_terminal_returns_require_complete_sessions_and_terminal_marker():
     )
 
 
-def test_binary_characteristics_preserve_zero_one_scale_without_rank_leakage():
+def test_binary_characteristics_support_gkx_rank_zero_and_zero_one_modes():
     panel = pd.DataFrame(
         {
             "date": pd.to_datetime(["2000-01-31"] * 4),
@@ -54,10 +54,17 @@ def test_binary_characteristics_preserve_zero_one_scale_without_rank_leakage():
             "sin": [0.0, np.nan, 0.0, 0.0],
         }
     )
-    transformed = panel_features(panel, characteristics=("mvel1", "divi", "sin"))
-    assert transformed.divi.tolist() == pytest.approx([0.0, 0.0, 1.0, 0.0])
-    assert transformed.sin.tolist() == pytest.approx([0.0, 0.0, 0.0, 0.0])
-    assert transformed.mvel1.tolist() == pytest.approx([-0.6, -0.2, 0.2, 0.6])
+    preserved = panel_features(panel, characteristics=("mvel1", "divi", "sin"))
+    assert preserved.divi.tolist() == pytest.approx([0.0, 0.0, 1.0, 0.0])
+    assert preserved.sin.tolist() == pytest.approx([0.0, 0.0, 0.0, 0.0])
+    assert preserved.mvel1.tolist() == pytest.approx([-0.6, -0.2, 0.2, 0.6])
+
+    ranked = panel_features(
+        panel, characteristics=("mvel1", "divi", "sin"), binary_mode="rank_zero"
+    )
+    assert ranked.divi.tolist() == pytest.approx([-0.25, -0.25, 0.5, 0.0])
+    assert ranked.sin.tolist() == pytest.approx([0.0, 0.0, 0.0, 0.0])
+    assert ranked.mvel1.tolist() == pytest.approx([-0.6, -0.2, 0.2, 0.6])
 
 
 def sample_months():
@@ -211,7 +218,7 @@ def test_rank_and_imputation_use_current_month_and_audit_raw_values():
     )
     transformed = panel_features(panel, characteristics=("mvel1", "bm"))
     assert transformed.mvel1.tolist() == pytest.approx(
-        [-0.5, 0.25, 0.25, 0.25, -1 / 3, 1 / 3]
+        [-0.5, 0.25, 0.25, 0.0, -1 / 3, 1 / 3]
     )
     assert transformed.bm.eq(0).all()
     assert transformed.market_cap.equals(panel.market_cap)

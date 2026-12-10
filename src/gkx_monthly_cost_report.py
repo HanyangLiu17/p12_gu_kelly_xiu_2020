@@ -220,8 +220,14 @@ def write_results(output, summary, paths, comparison, metadata):
         f"Source: {metadata['source_ref']}; profile: {metadata['profile']}. Reported turnover convention: {metadata['turnover_units']}; total-traded multiplier: {metadata['total_traded_multiplier']:g}.",
         "Every model, weighting and cost rate uses the same paired months within each sample. Zero-cost rows preserve the original gross observations in the monthly file. Means/Sharpe use only common months. A gap inside the common window or a nonpositive wealth factor makes whole-window cumulative performance and drawdown unavailable; no missing return is imputed.",
         "Sharpe uses sqrt(12) times the mean divided by sample standard deviation. Wealth compounds 1 + the excess-return spread after costs, starting at 1; these are illustrative fixed-exposure strategy returns. Max DD is a fractional peak-to-trough loss; the CSV also includes the paper's cumulative log-return drawdown. Break-even concerns arithmetic mean return, not terminal wealth or statistical significance.",
-        f"Upstream Table 8 reconciliation: {metadata['table8_checks_passed']}/{metadata['table8_checks_total']} checks passed. All nine input hashes are in cost_run_summary.json. Confirmation of the source run and turnover convention is still the data provider's responsibility.",
+        f"Upstream Table 8 reconciliation: {metadata['table8_checks_passed']}/{metadata['table8_checks_total']} checks passed. All nine input hashes are in cost_run_summary.json. Where supplied, full_turnover is used directly after checking it against the declared one-way/two-way convention and the full-turnover Table 8 means.",
     ]
+    for period, counts in metadata.get("flat_signal_months", {}).items():
+        flat = ", ".join(f"{_label(model)}: {n}" for model, n in counts.items() if n)
+        if flat:
+            intro.append(
+                f"{period.capitalize()} flat-forecast months ({flat}). The upstream strategy uses deterministic tie-breaking; these months do not demonstrate cross-sectional predictive skill. They remain in the pre-specified fixed-strategy comparison."
+            )
     md = ["# Monthly transaction-cost analysis", "", *[p + "\n" for p in intro]]
     html = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>GKX monthly transaction costs</title>",
@@ -262,6 +268,7 @@ def write_results(output, summary, paths, comparison, metadata):
         "cost_paths.csv",
         "turnover_performance.csv",
         "turnover_return_association.csv",
+        "flat_signal_diagnostic.csv",
         "table8_reconciliation.csv",
         "cost_run_summary.json",
     ]

@@ -1,0 +1,5 @@
+period,weighting,models,pearson_turnover_mean_return,spearman_turnover_mean_return
+original,EW,4,0.6300773009234968,0.39999999999999997
+original,VW,4,0.45705471269931275,0.0
+update,EW,4,0.6254782147787232,0.19999999999999998
+update,VW,4,0.6283841660856759,0.39999999999999997

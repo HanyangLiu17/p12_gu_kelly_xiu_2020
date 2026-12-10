@@ -49,6 +49,12 @@ path = "table_08.csv"
 sources = ["CRSP returns and Kenneth French factor series"]
 docs = "Portfolio risk and turnover"
 
+[dataframes.transaction_costs]
+name = "Transaction-cost adjusted performance"
+path = "table_costs.csv"
+sources = ["CRSP returns, monthly GKX forecasts, and full two-way turnover"]
+docs = "Gross and net performance across 0-50 bps proportional trading costs and break-even costs"
+
 [dataframes.characteristic_importance]
 name = "Characteristic ablation shares"
 path = "figure_04_data.csv"
@@ -108,6 +114,12 @@ name = "Figure 9. Cumulative log excess returns"
 path = "figure_09.html"
 dataframe = "cumulative_returns"
 docs = "Cumulative log excess returns for the highest and lowest value-weighted forecast deciles and the S&P 500 benchmark."
+
+[charts.figure_costs]
+name = "Extension Figure. Transaction-cost sensitivity"
+path = "figure_costs.html"
+dataframe = "transaction_costs"
+docs = "Net annualized Sharpe ratios across 0-50 bps and break-even trading costs by model."
 
 [charts.figure_coverage]
 name = "Annual pre-imputation coverage by reporting frequency reveals gaps in source history."

@@ -140,12 +140,15 @@ def _coverage(frame, fields, label):
 def _reconcile_table8(monthly, raw, period):
     """Reproduce upstream means on their separate native observation sets."""
     fields = ["mean_ret_pct", "turnover_pct", "months", "turnover_months"]
+    if "full_turnover_pct" in pd.read_csv(io.BytesIO(raw), nrows=0).columns:
+        fields.append("full_turnover_pct")
     reference = _read_csv(raw, KEYS[1:] + fields, f"{period}/table_08.csv")
     reference = _selected(reference, KEYS[1:], f"{period}/table_08.csv")
     pairs = pd.MultiIndex.from_product([MODELS, WEIGHTINGS], names=KEYS[1:])
     reference = _require_grid(reference, pairs, f"{period}/table_08.csv")
-    _numbers(reference, fields[:2], period, allow_missing=True)
-    _numbers(reference, fields[2:], period, integers=True)
+    means = [field for field in fields if field.endswith("_pct")]
+    _numbers(reference, means, period, allow_missing=True)
+    _numbers(reference, ["months", "turnover_months"], period, integers=True)
     rows = []
     for pair, group in monthly.groupby(KEYS[1:], sort=False):
         expected = reference.loc[pair]
@@ -155,8 +158,10 @@ def _reconcile_table8(monthly, raw, period):
             "months": int(group.gross_return.count()),
             "turnover_months": int(group.reported_turnover.count()),
         }
+        if "full_turnover_pct" in fields:
+            checks["full_turnover_pct"] = 100 * group.traded_fraction.mean()
         for field, value in checks.items():
-            tolerance = TABLE8_TOLERANCE_PP if field in fields[:2] else 0.0
+            tolerance = TABLE8_TOLERANCE_PP if field in means else 0.0
             target = expected[field]
             passed = bool(
                 np.isclose(value, target, rtol=0, atol=tolerance, equal_nan=True)
@@ -202,6 +207,11 @@ def _period_inputs(raw, period, calendar, multiplier):
         "n_stocks",
         "n_stocks_observed",
     ]
+    if (
+        "flat_signal"
+        in pd.read_csv(io.BytesIO(file("portfolio_monthly.csv")), nrows=0).columns
+    ):
+        fields.append("flat_signal")
     portfolio = _read_csv(
         file("portfolio_monthly.csv"), fields, label("portfolio_monthly.csv")
     )
@@ -211,6 +221,12 @@ def _period_inputs(raw, period, calendar, multiplier):
     )
     grid = pd.MultiIndex.from_product([calendar, MODELS, WEIGHTINGS], names=KEYS)
     portfolio = _require_grid(portfolio, grid, label("H-L portfolios"))
+    if "flat_signal" in portfolio:
+        if not portfolio.flat_signal.isin([True, False]).all():
+            raise ValueError(f"{period}: invalid flat_signal flag")
+    else:
+        # Legacy handoffs do not contain a reliable flag. Unknown is not false.
+        portfolio["flat_signal"] = pd.NA
     _numbers(portfolio, ["excess_return"], period, allow_missing=True)
     _numbers(portfolio, ["n_stocks", "n_stocks_observed"], period, integers=True)
     _coverage(portfolio, ["weight_coverage", "min_leg_weight_coverage"], period)
@@ -226,14 +242,33 @@ def _period_inputs(raw, period, calendar, multiplier):
     ):
         raise ValueError(f"{period}: inconsistent H-L holdings or return coverage")
 
+    trade_fields = KEYS + ["turnover", "lagged_weight_coverage"]
+    has_full = (
+        "full_turnover"
+        in pd.read_csv(io.BytesIO(file("turnover_monthly.csv")), nrows=0).columns
+    )
+    if has_full:
+        trade_fields.append("full_turnover")
     trades = _read_csv(
-        file("turnover_monthly.csv"),
-        KEYS + ["turnover", "lagged_weight_coverage"],
-        label("turnover_monthly.csv"),
+        file("turnover_monthly.csv"), trade_fields, label("turnover_monthly.csv")
     )
     _dates(trades, calendar, label("turnover_monthly.csv"))
     trades = _selected(trades, KEYS, label("turnover"))
     _numbers(trades, ["turnover"], period, allow_missing=True)
+    if has_full:
+        _numbers(trades, ["full_turnover"], period, allow_missing=True)
+        if not np.allclose(
+            trades.full_turnover,
+            multiplier * trades.turnover,
+            rtol=0,
+            atol=1e-12,
+            equal_nan=True,
+        ):
+            raise ValueError(
+                f"{period}: full_turnover disagrees with declared turnover convention"
+            )
+        if trades.full_turnover.lt(0).any():
+            raise ValueError(f"{period}: negative full_turnover")
     _coverage(trades, ["lagged_weight_coverage"], period)
     if (
         trades.turnover.lt(0).any()
@@ -259,7 +294,11 @@ def _period_inputs(raw, period, calendar, multiplier):
     ).any():
         raise ValueError(f"{period}: portfolio holdings exceed forecast coverage")
     monthly.insert(0, "period", period)
-    monthly["traded_fraction"] = multiplier * monthly.reported_turnover
+    # Prefer the explicit, verified two-way series in the v3 handoff. Older
+    # schemas still require an explicit convention for their single column.
+    monthly["traded_fraction"] = (
+        monthly.full_turnover if has_full else multiplier * monthly.reported_turnover
+    )
     monthly["paired"] = monthly.gross_return.notna() & monthly.traded_fraction.notna()
     monthly["comparable"] = monthly.groupby("target_date").paired.transform("all")
     # Compare every model and both weighting conventions on one common calendar.
@@ -329,6 +368,20 @@ def load_handoff(directory, *, turnover_units, source_ref, fixture=False):
             name: hashlib.sha256(content).hexdigest() for name, content in raw.items()
         },
         "replication_input_id": manifest.get("forecast_inputs", {}),
+        "explicit_full_turnover": {
+            name: "full_turnover"
+            in pd.read_csv(
+                io.BytesIO(raw[f"{name}/turnover_monthly.csv"]), nrows=0
+            ).columns
+            for name in PERIODS
+        },
+        "flat_signal_available": {
+            name: "flat_signal"
+            in pd.read_csv(
+                io.BytesIO(raw[f"{name}/portfolio_monthly.csv"]), nrows=0
+            ).columns
+            for name in PERIODS
+        },
     }
     return Handoff(
         pd.concat(rows, ignore_index=True),

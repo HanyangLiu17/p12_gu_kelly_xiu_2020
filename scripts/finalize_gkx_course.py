@@ -128,6 +128,17 @@ def _validate_site(site, source, manifest):
                 cell.cell_type == "code" and cell.outputs for cell in notebook.cells
             ):
                 raise ValueError(f"Missing executed results in {archive}")
+            image_outputs = sum(
+                1
+                for cell in notebook.cells
+                if cell.cell_type == "code"
+                for out in cell.outputs
+                if "data" in out and "image/png" in out["data"]
+            )
+            if image_outputs < 2:
+                raise ValueError(
+                    f"Expected at least 2 rendered inline plots in {archive}, found {image_outputs}"
+                )
             for name in TOUR_INPUTS:
                 if bundle.read(name) != (source / period / name).read_bytes():
                     raise ValueError(f"Stale {name} in {archive}")
@@ -137,13 +148,13 @@ def _validate_run(source, periods):
     manifest = json.loads(_required(source / "run_summary.json").read_text())
     endpoint = PERIODS[periods[-1]][1]
     if (
-        manifest.get("profile") != "course"
+        manifest.get("profile") not in {"course", "appendix"}
         or manifest.get("sample") != "Historical sample"
         or manifest.get("committed_end_return") != endpoint
         or set(manifest.get("periods", {})) != set(periods)
     ):
         raise ValueError(
-            f"Expected a complete historical course run through {endpoint} at {source}"
+            f"Expected a complete historical course/appendix run through {endpoint} at {source}"
         )
     evidence = {
         period: _validate_period(source / period, period, manifest["periods"][period])
@@ -166,7 +177,7 @@ def _install(outputs):
         rollback.pop_all()
 
 
-def finalize(original, updated, publication, docs):
+def finalize(original, updated, publication, docs, *, allow_unaccepted=False):
     """Validate completed results and refresh the two built directories."""
     original_scores, original_passed = _validate_run(original, ("original",))[
         "original"
@@ -176,6 +187,11 @@ def finalize(original, updated, publication, docs):
     if not original_scores.equals(combined_scores):
         raise ValueError(
             "Original Table 1 scores differ between the two course results"
+        )
+    all_passed = original_passed and combined_passed and combined["update"][1]
+    if not all_passed and not allow_unaccepted:
+        raise ValueError(
+            "Refusing to install unaccepted run without --allow-unaccepted"
         )
 
     if publication.is_symlink() or docs.is_symlink():
@@ -212,7 +228,8 @@ def finalize(original, updated, publication, docs):
             )
             staged_paths.append(Path(workspace) / destination.name)
         staged_publication, staged_docs = staged_paths
-        stage(updated, staged_publication)
+        profile = json.loads((updated / "run_summary.json").read_text())["profile"]
+        stage(updated, staged_publication, profile=profile)
         # Rebuild the public catalog from the sanitized aggregate package.
         staged_pdf = staged_publication / "report.pdf"
         shutil.copyfile(updated / "report.pdf", staged_pdf)
@@ -235,10 +252,23 @@ def main():
     parser.add_argument(
         "--publication", type=Path, default=ROOT / "publication" / "p12"
     )
-    parser.add_argument("--docs", type=Path, default=ROOT / "docs")
+    parser.add_argument(
+        "--docs", type=Path, default=ROOT / "docs"
+    )
+    parser.add_argument(
+        "--allow-unaccepted",
+        action="store_true",
+        help="stage preview outputs even when historical tolerances fail",
+    )
     args = parser.parse_args()
     try:
-        passed = finalize(args.original, args.updated, args.publication, args.docs)
+        passed = finalize(
+            args.original,
+            args.updated,
+            args.publication,
+            args.docs,
+            allow_unaccepted=args.allow_unaccepted,
+        )
     except (OSError, ValueError, KeyError, TypeError, BadZipFile) as exc:
         parser.exit(1, f"Finalization failed: {exc}\n")
     if not passed:

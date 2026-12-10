@@ -1,5 +1,9 @@
 # Average transaction cost estimates
 
+> Archived v1 aggregate results (kept unchanged for comparison). For the final
+> appendix handoff and explicit full-turnover convention, use
+> [v3/RESULTS.md](v3/RESULTS.md).
+
 This first extension result applies 0, 5, 10, 25, and 50 bps of
 proportional costs to the 12 portfolios in the
 [published Table 8 aggregates](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/tree/f0224ef3da8fc581cb3bc2e322bc1a4413322fd8/publication/p12).

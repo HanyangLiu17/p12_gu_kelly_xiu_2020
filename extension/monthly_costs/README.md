@@ -1,10 +1,13 @@
-# Monthly transaction costs: development and data handoff
+# Monthly transaction costs: final v3 analysis and reproduction
 
-The final historical results are pending the completed replication handoff.
-The v1 historical preview can be used to validate the workflow; it is separate
-from both the synthetic demonstration and the final publication.
+**Final handoff received and independently reconciled to the v3 `appendix`
+publication in [PR #5](https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020/pull/5).**
+See [results](RESULTS.md), [handoff audit](HANDOFF_AUDIT.md), and the
+machine-readable outputs. The original preview remains local and is not used
+for any final v3 estimate.
 This is a follow-up to [Sally's average-cost estimates](../average_costs/RESULTS.md).
-Those estimates use the published v1 Table 8 aggregates. This module uses monthly
+The original estimates use v1 Table 8 aggregates; the
+[v3 refresh](../average_costs/v3/RESULTS.md) uses the new Table 8. This module uses monthly
 returns and trades, so it can evaluate changes in volatility, Sharpe, drawdown
 and cumulative performance as well as the arithmetic mean.
 
@@ -36,7 +39,10 @@ for return-induced weight drift. The v2 upstream function reports one-way
 turnover (one-half of that absolute-weight-change sum), so multiply by two. For
 v1 exports confirmed to report buys plus sells, the multiplier is one. The
 operator must explicitly supply the verified convention; the program does not
-guess it from the numbers. This is a fixed-trade proportional cost experiment:
+guess it from the numbers. The v3 exports additionally provide explicit
+`full_turnover` and `full_turnover_pct`; the code checks their agreement with the
+declared convention and uses those values directly without doubling again.
+This is a fixed-trade proportional cost experiment:
 the fee does not alter future forecasts or holdings, and the analysis excludes
 borrow fees, financing, spread estimation, market impact and taxes.
 
@@ -68,9 +74,9 @@ _data/monthly_cost_handoff/
 | --- | --- |
 | `run_summary.json` | `sample`, `profile`, `committed_end_return`, `periods.{original,update}.{first_return,last_return,forecast_months}` |
 | `portfolio_monthly.csv` | `target_date`, `model`, `weighting`, `decile`, `excess_return`, `weight_coverage`, `min_leg_weight_coverage`, `n_stocks`, `n_stocks_observed` |
-| `turnover_monthly.csv` | `target_date`, `model`, `weighting`, `turnover`, `lagged_weight_coverage` |
+| `turnover_monthly.csv` | `target_date`, `model`, `weighting`, `turnover`, `lagged_weight_coverage`; final v3 also requires `full_turnover` |
 | `forecast_counts.csv` | `target_date`, `model`, `forecast_rows`, `finite_forecasts`, `realized_returns`, `eligible`, `realized` |
-| `table_08.csv` | `model`, `weighting`, `mean_ret_pct`, `turnover_pct`, `months`, `turnover_months` |
+| `table_08.csv` | `model`, `weighting`, `mean_ret_pct`, `turnover_pct`, `months`, `turnover_months`; final v3 also requires `full_turnover_pct` |
 
 Dates are return-month ends. The input `excess_return` (for `decile == H-L`),
 `turnover` and all coverage variables are decimals. Table 8 is in percentage
@@ -104,21 +110,32 @@ months in each sample, all four models and both weightings, and a missing
 original inception turnover. Its files and charts explicitly say synthetic.
 It is only a calculation/integration check and is not a replication result.
 
-## Run after receiving the historical handoff
+## Reproduce the final historical analysis
 
-Keep the nine input files locally in the directory above. Replace `RUN_ID` with
-the provider-confirmed reference for that exact run. For a confirmed one-way
-v2 handoff:
+Keep the nine files from `gkx_handoff_final_v3.zip` locally (not in Git).
+The pinned publication commit is `0256d3f74c2dbc5b945556d3f758e75fdcffe826`.
+Use the actual one-way convention confirmed by the v3 fields and their source.
+First run the full aggregate audit (no model fitting):
 
 ```bash
-uv run --locked python -m doit monthly_costs cost_handoff=_data/monthly_cost_handoff turnover_units=one-way cost_source_ref=RUN_ID cost_output=_output/monthly_costs
+uv run --locked python -m doit audit_final_handoff cost_handoff=_data/monthly_cost_handoff cost_source_ref=0256d3f74c2dbc5b945556d3f758e75fdcffe826 cost_audit_output=_output/v3_handoff_audit.json
+```
+
+It reproduces the published Table 7 and the reconstructible Table 8 fields,
+checks the 13-model coverage, H-L identities, full-turnover convention and
+all-model cost summaries. The aggregate handoff cannot independently verify
+the underlying stock-level panel, factor regressions or training checkpoints.
+Then run the four-model monthly extension:
+
+```bash
+uv run --locked python -m doit monthly_costs cost_handoff=_data/monthly_cost_handoff turnover_units=one-way cost_source_ref=0256d3f74c2dbc5b945556d3f758e75fdcffe826 cost_output=_output/monthly_costs_v3
 ```
 
 The independent script is also available, including on a Python environment
 that has pandas, NumPy and Matplotlib but does not have PyDoit:
 
 ```bash
-python src/gkx_monthly_costs.py --handoff _data/monthly_cost_handoff --out _output/monthly_costs --turnover-units one-way --source-ref RUN_ID
+python src/gkx_monthly_costs.py --handoff _data/monthly_cost_handoff --out _output/monthly_costs_v3 --turnover-units one-way --source-ref 0256d3f74c2dbc5b945556d3f758e75fdcffe826
 ```
 
 Neither command trains a model, requests compute nodes, opens a database
@@ -147,6 +164,7 @@ in the same output directory. Use a new output path for the final handoff.
 | `cost_summary.csv` | 80 model/weighting/period/scenario statistics, with return and Sharpe ranks, mean return, annualized Sharpe, drawdown, break-even and path status |
 | `cost_paths.csv` | Time-indexed illustrative wealth and drawdown, preserving missing months |
 | `turnover_performance.csv`, `turnover_return_association.csv` | Descriptive turnover, gross performance, family/depth and cross-model correlations |
+| `flat_signal_diagnostic.csv` | Counts of months with identical stock forecasts, retained in the fixed-strategy comparison |
 | `table8_reconciliation.csv`, `cost_run_summary.json` | Mean/count reconciliation and exact input receipts |
 | `net_sharpe_sensitivity.png`, `cumulative_wealth.png`, `turnover_performance.png` | Three labeled charts for presentation and later report/ChartBook integration |
 | `RESULTS.html`, `RESULTS.md` | Human-readable local results, definitions and links |
@@ -169,8 +187,13 @@ the common window or if a factor is nonpositive. Charts only show the observed
 continuous prefix; they never bridge the gap. Cross-model correlations use
 just four selected models per period and weighting and are descriptive.
 
-No real result is committed by this implementation. When the received files
-pass validation, regenerate the historical figures/tables, update Sally's
-aggregate analysis against the same source vintage, and integrate the final
-reviewed extension into the combined report and ChartBook publication. Do not
-commit raw licensed data, stock identifiers or credentials to Git.
+In v3, the 359 original matched months start in February 1987 (January has
+no prior turnover), the update contains 108 matched months, and neither
+sample has internal gaps. ENet has 24 and 12 flat-signal months, respectively;
+its returns and costs on those months are part of the deterministic upstream
+portfolio rule, not evidence of informative stock ranking. The result is an
+economic stress test, not a causal complexity experiment.
+
+The checked-in four-model outputs are sanitized portfolio aggregates from the
+final handoff. The raw nine-file handoff, licensed inputs, stock identifiers,
+and credentials are not staged. Review the input hashes before replacement.

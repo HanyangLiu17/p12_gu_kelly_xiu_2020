@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Status. The full 507 model-year historical `course` replication (1987–2016) and update (2017–2025) are complete and staged in `publication/p12/` (v1 baseline: 757/1,295 checks pass, 535 outside tolerance, 3 missing). Verified fixes for binary indicator encoding, linear-model macro scaling, CRSP CIZ terminal delisting returns, GHZ accounting conventions, Table 8 one-way turnover, and expanded tree grids are implemented in `src/`; the full `course-v2` rerun is in progress and will refresh `publication/p12/` once complete.**
+**Status. The full 507 model-year historical `appendix` replication (1987–2016, 390/390) and update (2017–2025, 117/117), together with the Transaction-Cost Extension (`table_costs.csv` and `figure_costs.png`), are complete and staged in `publication/p12/` (v3 full `appendix` run: 893/1,295 historical checks pass, 402 outside tolerance, 0 missing — up +136 passes from v1's 757/1,295 — and 9/9 update data checks pass).**
 
 ## Team
 
@@ -22,31 +22,35 @@ nonlinear interactions among firm characteristics and macroeconomic conditions?
 
 | Deliverable | Status |
 | --- | --- |
-| Point-in-time panel with 94 stock characteristics, eight macro predictors, industry dummies and interactions | Built for both periods. Historical SIC definitions still differ from the authors' public sample. |
-| Tables 1, 3 and 5 for stock- and portfolio-level forecasts | Built from all 390 original-sample `course` forecasts. `validation.csv` records the differences from the published cells. |
-| Table 4 and Figures 4 and 5 for predictor importance | Built from the original-sample annual fits. Table 4 differs substantially from the published macro importance shares. |
-| Tables 7 and 8 and Figure 9 for portfolio performance | Built from the original-sample forecasts. Table 8 reports return and turnover coverage for each strategy. |
-| Update through the latest common data month | The update uses the same `course` profile and ends in December 2025. |
-| Report, data-tour notebook and ChartBook | The original-sample deliverables are under `_output/gkx-replication/`. The combined run builds the corresponding updated deliverables. |
+| Point-in-time panel with 94 stock characteristics, eight macro predictors, industry dummies and interactions | Built for both periods from WRDS v3 (with CRSP CIZ terminal delisting returns and `binary_mode="zero_one"`; median Spearman 0.996 across 78 author `datashare.zip` features). Historical SIC definitions still differ slightly from the authors' public sample. |
+| Tables 1, 3 and 5 for stock- and portfolio-level forecasts | Built from all 390 original-sample full `appendix` forecasts (Table 1: 12/12 regularized/ML models pass on both `all` and `bottom_1000`). `validation.csv` records all 1,295 checks (893 pass, 0 missing). |
+| Table 4 and Figures 4 and 5 for predictor importance | Built from the original-sample annual fits (Figure 5 top-20 overlap: 15/20 pass; RF/GBRT binary hijacking resolved). Under unscaled empirical macro inputs (`GKX_NN_MACRO_SCALE=0`), NN1–NN5 concentrate Table 4 importance on `dp` and `ep`. |
+| Tables 7 and 8 and Figure 9 for portfolio performance | Built from the original-sample forecasts (Table 7: 475/528 = 90.0% pass; Table 8: 120/192 = 62.5% pass, reporting return and turnover coverage for each strategy). |
+| Update through the latest common data month | The update uses the same full `appendix` profile (10-seed neural ensembles and Table A.5 grids) and ends in December 2025 (9/9 update checks pass). |
+| Report, data-tour notebook and ChartBook | Staged in `publication/p12/` and rendered into `docs/` (`docs/report.pdf`, `docs/index.html`, and executed `data_tour.zip` archives). |
 
 The initial replication dates are March 1957 through December 2016, with
 out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods.
 
 ## Extension: Transaction costs and the economic value of machine learning
 
-The first [average trading cost estimates](extension/average_costs/RESULTS.md)
-use the published v1 Table 8 aggregates.
+**Status: implemented and staged in `publication/p12/` (`table_costs.csv`, `figure_costs.png`, and report/ChartBook sections for both 1987–2016 and 2017–2025).**
 
-The [monthly transaction-cost workflow](extension/monthly_costs/README.md)
-extends those estimates to OLS-3+H, ENet+H, NN3 and NN4. It validates a saved
-replication handoff, calculates matched-month net returns, Sharpe ratios,
-drawdowns and illustrative wealth, and runs independently of model training.
-The historical handoff is pending; the synthetic demonstration is available
-now through `uv run --locked python -m doit monthly_costs_demo`.
-
-**Status: average-cost estimates available; monthly analysis implemented and
-tested on synthetic inputs. Historical monthly results and the final
-consultation record are pending.**
+The initial [average trading cost estimates](extension/average_costs/RESULTS.md)
+used the earlier v1 Table 8 aggregates. The v1 results are preserved for comparison.
+See the final [v3 refresh of Sally's estimates](extension/average_costs/v3/RESULTS.md).
+The [four-model monthly analysis](extension/monthly_costs/RESULTS.md) now uses
+the verified v3 `appendix` handoff underlying PR #5. It complements the
+all-model `table_costs.csv` by showing matched-month turnover, gross versus net
+performance, cumulative paths, both drawdown conventions, and the implications
+of flat-signal months for OLS-3+H, ENet+H, NN3 and NN4. See the
+[input audit](extension/monthly_costs/HANDOFF_AUDIT.md) and
+[reproduction instructions](extension/monthly_costs/README.md).
+No new model training or WRDS access is needed to repeat the cost calculation.
+For the substantive interpretation, see [the four-model findings](extension/monthly_costs/FINDINGS.md).
+The all-model publication tables remain unchanged. To regenerate the v3 mean
+estimates and verify both committed aggregate cost packages from a clean clone,
+run `uv run --locked python -m doit average_costs_v3 verify_cost_publication`.
 
 ### Research question
 
@@ -357,12 +361,12 @@ The final project must run from a clean clone following this README alone.
 The `Publish historical ChartBook` workflow can be dispatched from GitHub
 Actions after Pages is configured to use Actions and the team has reviewed
 the publication inputs. To stage those inputs from a complete two-period
-historical `course` run, use the aggregate export command below and review
+historical `appendix` (or `course`) run, use the aggregate export command below and review
 the generated files before committing the publication package.
 
 ```bash
 uv run --offline --locked python src/gkx_site_publication.py \
-  _output/gkx-update-current/course publication/p12
+  _output/gkx-update-appendix-v3 publication/p12 --profile appendix
 ```
 
 The workflow builds the report and ChartBook from the staged summary, tables

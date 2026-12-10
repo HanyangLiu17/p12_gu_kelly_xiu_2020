@@ -8,9 +8,10 @@ on:
         required: true
         type: choice
         options:
+          - appendix
           - course
           - diagnostic
-        default: course
+        default: appendix
 
 permissions:
   contents: read
@@ -43,6 +44,9 @@ jobs:
           GKX_PUBLISH_PROFILE: ${{ inputs.profile }}
         run: |
           uv run --locked python src/gkx_site_publication.py publication/p12 "$RUNNER_TEMP/gkx-aggregate" --profile "$GKX_PUBLISH_PROFILE"
+          if [ "$GKX_PUBLISH_PROFILE" = "appendix" ]; then
+            uv run --locked python src/gkx_cost_publication.py --publication "$RUNNER_TEMP/gkx-aggregate" --stage-to "$RUNNER_TEMP/gkx-aggregate/cost_review"
+          fi
           uv run --locked python src/gkx_report.py pdf "$RUNNER_TEMP/gkx-aggregate"
           uv run --locked python src/gkx_report.py site "$RUNNER_TEMP/gkx-aggregate" --site-dir "$RUNNER_TEMP/gkx-site"
       - uses: actions/upload-pages-artifact@v3

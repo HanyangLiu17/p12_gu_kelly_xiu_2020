@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 from html import escape
 from pathlib import Path
 
@@ -45,14 +46,17 @@ TABLE_COLUMNS = {
 
 def estimate(table, turnover_units):
     """Apply a proportional charge to each strategy's reported average turnover."""
-    table = table[FIELDS].copy()
+    has_full = "full_turnover_pct" in table.columns
+    table = table[FIELDS + (["full_turnover_pct"] if has_full else [])].copy()
     if table.duplicated(["model", "weighting"]).any():
         raise ValueError("Table 8 contains duplicate model and weighting pairs")
     if not table.weighting.isin(WEIGHTS).all():
         raise ValueError("Expected VW and EW weighting labels")
     if turnover_units not in ("one-way", "buys-plus-sells"):
         raise ValueError("Unknown turnover convention")
-    columns = ["mean_ret_pct", "turnover_pct", "months", "turnover_months"]
+    columns = ["mean_ret_pct", "turnover_pct", "months", "turnover_months"] + (
+        ["full_turnover_pct"] if has_full else []
+    )
     for name in columns:
         table[name] = pd.to_numeric(table[name], errors="raise")
     if not np.isfinite(table[columns]).all().all():
@@ -62,6 +66,7 @@ def estimate(table, turnover_units):
     if (
         table.turnover_pct.lt(0).any()
         or table[["months", "turnover_months"]].le(0).any().any()
+        or table[["months", "turnover_months"]].mod(1).ne(0).any().any()
     ):
         raise ValueError(
             "Expected nonnegative turnover and positive observation counts"
@@ -70,9 +75,17 @@ def estimate(table, turnover_units):
         columns={"mean_ret_pct": "mean_gross_pct", "months": "return_months"}
     )
     table.model = table.model.replace(MODEL_LABELS)
-    table["total_traded_pct"] = table.turnover_pct * (
-        2 if turnover_units == "one-way" else 1
-    )
+    converted = table.turnover_pct * (2 if turnover_units == "one-way" else 1)
+    if has_full:
+        if table.full_turnover_pct.lt(0).any() or not np.allclose(
+            table.full_turnover_pct, converted, rtol=0, atol=1e-8
+        ):
+            raise ValueError(
+                "full_turnover_pct disagrees with the declared turnover convention"
+            )
+        table["total_traded_pct"] = table.full_turnover_pct
+    else:
+        table["total_traded_pct"] = converted
     # Turnover is in percent of capital and returns are in percent per month.
     table["break_even_bps"] = 10_000 * table.mean_gross_pct.div(
         table.total_traded_pct.where(
@@ -121,7 +134,7 @@ def comparison_table(scenarios):
     )
 
 
-def write_figure(scenarios, target):
+def write_figure(scenarios, target, profile=None):
     from matplotlib import colormaps
 
     figure = Figure(figsize=(12, 8), layout="constrained")
@@ -154,23 +167,46 @@ def write_figure(scenarios, target):
                 ax.set_xlabel("Cost per dollar traded (bps)")
     handles, labels = axes[0, 0].get_legend_handles_labels()
     figure.legend(handles, labels, loc="outside lower center", ncol=6, frameon=False)
-    figure.suptitle("Average sensitivity to trading costs")
+    figure.suptitle(
+        "Average sensitivity to trading costs"
+        + (f" | Historical {profile}" if profile else "")
+    )
     figure.savefig(target, dpi=170)
 
 
-def render_report(summary, source_ref, input_digests, units, path):
+def render_report(
+    summary,
+    source_ref,
+    input_digests,
+    units,
+    path,
+    *,
+    profile=None,
+    explicit_full=False,
+):
     source = f"{PROJECT}/tree/{escape(source_ref, quote=True)}/publication/p12"
     convention = (
         "Reported turnover is treated as purchases plus sales."
         if units == "buys-plus-sells"
         else "Reported one-way turnover is doubled to obtain purchases plus sales."
     )
+    if explicit_full:
+        convention = (
+            "The explicit full turnover is checked and used as purchases plus sales."
+        )
     turnover_note = (
         f"<p>The bundled v1 tables use the pre-v2 convention inferred from "
         f'<a href="{PROJECT}/pull/3">the replication pull request</a>, which lists '
         "the one-way correction as a v2 change.</p>"
         if units == "buys-plus-sells" and source_ref == V1_REF
         else ""
+    )
+    if explicit_full:
+        turnover_note += "<p>The v3 full_turnover_pct column supplies total trading directly; the code verifies its agreement with the declared convention before calculating fees.</p>"
+    vintage = (
+        f"Historical {escape(profile)} profile. "
+        if profile
+        else "Historical replication. "
     )
     sections = []
     for period, years in PERIODS.items():
@@ -216,7 +252,7 @@ def render_report(summary, source_ref, input_digests, units, path):
   figure{{margin:25px 0}} img{{width:100%;height:auto}} code{{overflow-wrap:anywhere}}
 </style>
 <h1>Average transaction costs across GKX portfolios</h1>
-<p>Historical replication and sample update. This report uses
+<p>{vintage} This report uses
 <a href="{source}">the published Table 8 aggregates</a>.
 {WEIGHTING_NOTE}</p>
 <p>Estimated net return equals mean gross return minus reported monthly traded
@@ -241,19 +277,37 @@ Monthly cost-adjusted Sharpe, drawdown, and wealth paths require monthly inputs.
     path.write_text(html, encoding="utf-8")
 
 
-def write_markdown(summary, source_ref, units, path):
+def write_markdown(
+    summary,
+    source_ref,
+    units,
+    path,
+    *,
+    profile=None,
+    explicit_full=False,
+    input_digests=None,
+):
     convention = (
         "The published turnover column is treated as buys plus sells."
         if units == "buys-plus-sells"
         else "The reported one-way turnover is doubled to calculate buys plus sells."
     )
+    if explicit_full:
+        convention = (
+            "Use the explicit full turnover, reconciled with the specified convention."
+        )
     lines = [
         "# Average transaction cost estimates",
         "",
-        "This first extension result applies 0, 5, 10, 25, and 50 bps of",
+        "This aggregate extension applies 0, 5, 10, 25, and 50 bps of",
         "proportional costs to the 12 portfolios in the",
         f"[published Table 8 aggregates]({PROJECT}/tree/{source_ref}/publication/p12).",
         "It covers both samples and weighting schemes using existing results.",
+        (
+            f"Source profile: `{profile}`."
+            if profile
+            else "Source is identified by the commit above."
+        ),
         "",
         "| Sample | Weighting | Positive gross | Positive at 50 bps | 50 bps leader |",
         "| --- | --- | ---: | ---: | --- |",
@@ -292,6 +346,13 @@ def write_markdown(summary, source_ref, units, path):
                 "so these v1 estimates use the reported turnover as total trading.",
             ]
         )
+    if explicit_full:
+        lines.extend(
+            [
+                "The verified `full_turnover_pct` field supplies total trading directly.",
+                "Both turnover definitions are checked for agreement before calculating fees.",
+            ]
+        )
     lines.extend(
         [
             "",
@@ -299,6 +360,7 @@ def write_markdown(summary, source_ref, units, path):
             "The CSVs record both month counts. These estimates cover mean returns",
             "and mean-return rankings. Monthly net Sharpe, drawdown, and wealth",
             "paths require monthly portfolio returns and turnover.",
+            "The matched-month monthly extension is the source for exact net-performance statistics.",
             "",
             "To regenerate, run from the repository root:",
             "",
@@ -310,6 +372,24 @@ def write_markdown(summary, source_ref, units, path):
             "",
         ]
     )
+    if profile == "appendix" and explicit_full:
+        lines.extend(
+            [
+                "In v3, the original mean-return window includes January 1987; turnover begins in February.",
+                "This is a refresh of the earlier v1 aggregate result, not an additional model fit.",
+                "",
+            ]
+        )
+    if input_digests:
+        lines += [
+            "## Input SHA-256",
+            "",
+            *[
+                f"- `{period}/table_08.csv`: `{digest}`"
+                for period, digest in input_digests.items()
+            ],
+            "",
+        ]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -324,6 +404,23 @@ def main():
         "--source-ref", required=True, help="Commit of the published tables"
     )
     args = parser.parse_args()
+    if (
+        args.out.resolve() == args.publication.resolve()
+        or args.publication.resolve() in args.out.resolve().parents
+        or args.out.resolve() in args.publication.resolve().parents
+    ):
+        raise ValueError("Keep derived average costs separate from source publication")
+    manifest_path = args.publication / "run_summary.json"
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.is_file()
+        else {}
+    )
+    profile = manifest.get("profile")
+    if manifest and manifest.get("sample") != "Historical sample":
+        raise ValueError(
+            "Average historical results require an identified historical run"
+        )
     estimates, digests = [], {}
     for period in PERIODS:
         path = args.publication / period / "table_08.csv"
@@ -331,21 +428,52 @@ def main():
         estimates.append(
             estimate(pd.read_csv(path), args.turnover_units).assign(period=period)
         )
+    explicit_full = all("full_turnover_pct" in data for data in estimates)
     all_scenarios = pd.concat(estimates, ignore_index=True)
     summary = comparison_table(all_scenarios)
+    receipt = {
+        "profile": profile,
+        "source_ref": args.source_ref,
+        "turnover_units": args.turnover_units,
+        "explicit_full_turnover": explicit_full,
+        "table8_sha256": digests,
+        "cost_bps": list(COST_GRID),
+        "scenarios": len(all_scenarios),
+        "calendar": "native Table 8 averages; may differ from matched-month calendar",
+    }
+    old_receipt = args.out / "average_cost_receipt.json"
+    if args.out.is_dir() and any(args.out.iterdir()):
+        if (
+            not old_receipt.is_file()
+            or json.loads(old_receipt.read_text(encoding="utf-8")) != receipt
+        ):
+            raise ValueError(
+                "Use a new output directory to preserve earlier average-cost results"
+            )
     args.out.mkdir(parents=True, exist_ok=True)
     all_scenarios.to_csv(args.out / "average_cost_scenarios.csv", index=False)
     summary.to_csv(args.out / "average_cost_summary.csv", index=False)
-    write_figure(all_scenarios, args.out / "cost_sensitivity.png")
+    write_figure(all_scenarios, args.out / "cost_sensitivity.png", profile)
     render_report(
         summary,
         args.source_ref,
         digests,
         args.turnover_units,
         args.out / "RESULTS.html",
+        profile=profile,
+        explicit_full=explicit_full,
     )
     write_markdown(
-        summary, args.source_ref, args.turnover_units, args.out / "RESULTS.md"
+        summary,
+        args.source_ref,
+        args.turnover_units,
+        args.out / "RESULTS.md",
+        profile=profile,
+        explicit_full=explicit_full,
+        input_digests=digests,
+    )
+    old_receipt.write_text(
+        json.dumps(receipt, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
     print(
         f"Generated {len(summary)} portfolio-period rows "
