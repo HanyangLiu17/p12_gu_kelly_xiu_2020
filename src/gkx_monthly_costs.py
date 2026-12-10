@@ -196,24 +196,41 @@ def turnover_performance(summary):
     return baseline, pd.DataFrame(rows)
 
 
-def run(handoff_dir, output, *, turnover_units, source_ref, fixture=False):
+def run(
+    handoff_dir, output, *, turnover_units, source_ref, fixture=False, preview=False
+):
     """Write the cost-analysis package only after validation of all inputs."""
     from gkx_monthly_cost_report import write_results
 
     source, output = Path(handoff_dir).resolve(), Path(output).resolve()
     if output == source or output in source.parents or source in output.parents:
         raise ValueError("Write derived results to a separate output directory")
+    if fixture and preview:
+        raise ValueError("Choose either synthetic fixture or historical preview")
+    if (source / "README_PREVIEW_NOTICE.txt").is_file() and not preview:
+        raise ValueError("The provider marked this handoff as a preview; use --preview")
+    status = "fixture" if fixture else "preview" if preview else "historical"
     prior = output / "cost_run_summary.json"
-    if (
-        prior.is_file()
-        and json.loads(prior.read_text(encoding="utf-8")).get("fixture") != fixture
-    ):
-        raise ValueError(
-            "Use separate directories for synthetic and historical results"
+    if prior.is_file():
+        previous = json.loads(prior.read_text(encoding="utf-8"))
+        previous_status = previous.get(
+            "result_status", "fixture" if previous.get("fixture") else "historical"
         )
+        if previous_status != status:
+            raise ValueError(
+                "Use separate directories for fixture, preview and historical results"
+            )
     handoff = load_handoff(
         source, turnover_units=turnover_units, source_ref=source_ref, fixture=fixture
     )
+    if prior.is_file() and (
+        previous.get("input_sha256") != handoff.metadata["input_sha256"]
+        or previous.get("turnover_units") != turnover_units
+        or previous.get("source_ref") != source_ref
+    ):
+        raise ValueError(
+            "Existing results use a different source run or units; choose a new output directory"
+        )
     monthly = apply_costs(handoff.monthly)
     summary, paths = summarize_costs(monthly)
     comparison, association = turnover_performance(summary)
@@ -229,6 +246,7 @@ def run(handoff_dir, output, *, turnover_units, source_ref, fixture=False):
     for name, frame in tables.items():
         frame.to_csv(output / f"{name}.csv", index=False)
     metadata = handoff.metadata | {
+        "result_status": status,
         "cost_bps": list(COST_GRID),
         "comparison_calendar": "common finite gross return and total traded fraction across the four models and both weightings",
         "missing_policy": "no imputation; wealth never bridges an internal gap or nonpositive wealth factor",
@@ -272,6 +290,11 @@ def main():
         action="store_true",
         help="Allow only the explicitly synthetic monthly-cost demo",
     )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="Label results from a provisional historical handoff; never use for final publication",
+    )
     args = parser.parse_args()
     metadata = run(
         args.handoff,
@@ -279,6 +302,7 @@ def main():
         turnover_units=args.turnover_units,
         source_ref=args.source_ref,
         fixture=args.fixture,
+        preview=args.preview,
     )
     print(f"MONTHLY_COSTS_COMPLETED: {args.out.resolve()}")
     print(
@@ -287,6 +311,7 @@ def main():
                 key: metadata[key]
                 for key in (
                     "sample",
+                    "result_status",
                     "source_ref",
                     "common_months",
                     "table8_checks_passed",

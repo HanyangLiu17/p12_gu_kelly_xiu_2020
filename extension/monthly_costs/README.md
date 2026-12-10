@@ -1,7 +1,8 @@
 # Monthly transaction costs: development and data handoff
 
-The historical results are pending the completed replication handoff. The
-analysis and tests below can already run on explicitly labeled synthetic data.
+The final historical results are pending the completed replication handoff.
+The v1 historical preview can be used to validate the workflow; it is separate
+from both the synthetic demonstration and the final publication.
 This is a follow-up to [Sally's average-cost estimates](../average_costs/RESULTS.md).
 Those estimates use the published v1 Table 8 aggregates. This module uses monthly
 returns and trades, so it can evaluate changes in volatility, Sharpe, drawdown
@@ -124,6 +125,19 @@ Neither command trains a model, requests compute nodes, opens a database
 connection, or downloads WRDS data. If the confirmed convention is total trade
 volume, use `buys-plus-sells` instead. Invalid or absent inputs stop execution.
 Do not label the fixture or a partial diagnostic run as historical.
+
+For the team's earlier v1 preview handoff, explicitly enable preview mode and
+use a separate output path. Its turnover is the v1 buys-plus-sells convention;
+check the final handoff's convention independently. For example:
+
+```bash
+python src/gkx_monthly_costs.py --handoff _data/gkx_handoff_preview_v1 --out _output/monthly_costs_preview_v1 --turnover-units buys-plus-sells --source-ref v1-course-preview --preview
+```
+
+The equivalent PyDoit setting is `cost_preview=1`. A provider notice named
+`README_PREVIEW_NOTICE.txt` requires explicit preview mode, and output metadata
+prevents mixing synthetic, preview and final results or different input hashes
+in the same output directory. Use a new output path for the final handoff.
 
 ## Outputs and interpretation
 

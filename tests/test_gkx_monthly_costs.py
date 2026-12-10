@@ -226,6 +226,33 @@ def test_missing_handoff_files_and_explicit_units(tmp_path):
         _load(tmp_path, "guess")
 
 
+def test_provider_preview_is_explicit_and_not_overwritten(tmp_path):
+    source = tmp_path / "handoff"
+    write_handoff(source)
+    (source / "README_PREVIEW_NOTICE.txt").write_text("Preview only", encoding="utf-8")
+    with pytest.raises(ValueError, match="marked this handoff as a preview"):
+        run(source, tmp_path / "results", turnover_units="one-way", source_ref="test")
+    with pytest.raises(
+        ValueError, match="either synthetic fixture or historical preview"
+    ):
+        run(
+            source,
+            tmp_path / "results",
+            turnover_units="one-way",
+            source_ref="test",
+            fixture=True,
+            preview=True,
+        )
+    out = tmp_path / "existing-results"
+    out.mkdir()
+    receipt = out / "cost_run_summary.json"
+    previous = {"fixture": False, "result_status": "historical"}
+    receipt.write_text(json.dumps(previous), encoding="utf-8")
+    with pytest.raises(ValueError, match="separate directories"):
+        run(source, out, turnover_units="one-way", source_ref="test", preview=True)
+    assert json.loads(receipt.read_text(encoding="utf-8")) == previous
+
+
 def test_complete_offline_report_preserves_inputs(tmp_path):
     handoff, out = tmp_path / "handoff", tmp_path / "results"
     write_handoff(handoff)

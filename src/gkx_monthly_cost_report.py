@@ -35,11 +35,12 @@ def _axes(title, metadata):
             )
             ax.grid(alpha=0.18)
             ax.spines[["top", "right"]].set_visible(False)
-    sample = (
-        "SYNTHETIC TEST DATA"
-        if metadata["fixture"]
-        else f"Historical | {metadata['profile']}"
-    )
+    if metadata["fixture"]:
+        sample = "SYNTHETIC TEST DATA"
+    elif metadata.get("result_status") == "preview":
+        sample = f"PROVISIONAL HISTORICAL PREVIEW | {metadata['profile']}"
+    else:
+        sample = f"Historical | {metadata['profile']}"
     figure.suptitle(f"{title}\n{sample}", fontsize=14)
     return figure, axes
 
@@ -204,11 +205,14 @@ def _markdown_table(frame):
 def write_results(output, summary, paths, comparison, metadata):
     """Create local HTML/Markdown, data-backed charts and descriptive captions."""
     _figures(output, summary, paths, comparison, metadata)
-    warning = (
-        "SYNTHETIC DEMONSTRATION ONLY. These are constructed test returns; no historical result has been calculated."
-        if metadata["fixture"]
-        else "Historical portfolio-level analysis using saved out-of-sample forecasts."
-    )
+    if metadata["fixture"]:
+        warning = "SYNTHETIC DEMONSTRATION ONLY. These are constructed test returns; no historical result has been calculated."
+    elif metadata.get("result_status") == "preview":
+        warning = "PROVISIONAL HISTORICAL PREVIEW ONLY. The replication inputs are an earlier run; regenerate with the agreed final handoff before reporting final findings."
+    else:
+        warning = (
+            "Historical portfolio-level analysis using saved out-of-sample forecasts."
+        )
     intro = [
         warning,
         "OLS-3+H, ENet+H, NN3 and NN4 were selected ex ante for this extension from the published paper's high/low portfolio Sharpe comparison. Rankings are descriptive, not a new model-selection exercise.",

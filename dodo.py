@@ -27,6 +27,7 @@ JOBS = get_var("jobs", "1")
 COST_HANDOFF = get_var("cost_handoff")
 COST_TURNOVER_UNITS = get_var("turnover_units")
 COST_SOURCE_REF = get_var("cost_source_ref")
+COST_PREVIEW = get_var("cost_preview", "0")
 COST_OUTPUT = Path(get_var("cost_output", config("OUTPUT_DIR") / "monthly_costs"))
 COST_FIXTURE = config("OUTPUT_DIR") / "monthly_cost_fixture"
 RUN_LABEL = PROFILE if MODE == "historical" and PROFILE != "course" else MODE
@@ -167,6 +168,9 @@ def task_monthly_costs():
             "actions": [(_require_cost_handoff,)],
             "verbosity": 2,
         }
+    if COST_PREVIEW not in {"0", "1"}:
+        raise ValueError("cost_preview must be 0 or 1")
+    preview_notice = Path(COST_HANDOFF) / "README_PREVIEW_NOTICE.txt"
     return {
         "actions": [
             [
@@ -180,9 +184,11 @@ def task_monthly_costs():
                 COST_TURNOVER_UNITS,
                 "--source-ref",
                 COST_SOURCE_REF,
+                *(["--preview"] if COST_PREVIEW == "1" else []),
             ]
         ],
         "file_dep": [str(Path(COST_HANDOFF) / name) for name in HANDOFF_FILES]
+        + ([str(preview_notice)] if preview_notice.is_file() else [])
         + [
             str(SRC / name)
             for name in (
@@ -198,6 +204,7 @@ def task_monthly_costs():
                 {
                     "turnover_units": COST_TURNOVER_UNITS,
                     "source_ref": COST_SOURCE_REF,
+                    "preview": COST_PREVIEW,
                 }
             )
         ],
