@@ -2,7 +2,6 @@
 
 import argparse
 import os
-import re
 import subprocess
 import sys
 import time
@@ -13,6 +12,7 @@ from pathlib import Path
 
 from campaign import atomic, catalog, read, tail, write_csv
 from filelock import FileLock
+from slurm_budget import JOB_ID, allow_request, su_denied
 
 HERE = Path(__file__).resolve().parent
 PILOT_YEARS = {"ENet": 1995, "GLM": 2025}
@@ -39,43 +39,70 @@ def filters(rows, cpp_trees):
 
 def finish(run, repair):
     receipt = repair / "report-submission.json"
-    if receipt.exists():
-        prior = read(receipt)
-        print("Report request", prior.get("job", prior["name"]), flush=True)
-        return
-    name = "gkr-report-" + uuid.uuid4().hex[:8]
-    record = {"name": name, "run": str(run), "output": str(repair / "final")}
-    atomic(receipt, record)
-    result = subprocess.run(
-        [
-            "sbatch",
-            "--parsable",
-            "--job-name",
-            name,
-            "--output",
-            str(repair / "report-%j.log"),
-            str(HERE / "study.sbatch"),
-            str(run),
-            str(repair),
-            str(repair / "final"),
-        ],
-        cwd=HERE.parents[1],
-        text=True,
-        capture_output=True,
-    )
-    ids = re.findall(
-        r"(?m)^\s*(?:Submitted batch job )?(\d+)(?:;[^\s]+)?\s*$", result.stdout
-    )
-    if result.returncode or len(ids) != 1:
-        record["response"] = (result.stdout + result.stderr)[-2000:]
-        atomic(receipt, record)
-        raise RuntimeError(
-            f"Reconcile {name} in Slurm and {receipt}: {record['response']}"
+    prior = read(receipt) if receipt.is_file() else None
+    if prior and not su_denied(prior):
+        print(
+            "Report request",
+            prior.get("job", f"unconfirmed {prior['name']}"),
+            flush=True,
         )
+        return bool(prior.get("job"))
+    policy = read(run / "policy.json") if (run / "policy.json").is_file() else {}
+    account, partition = policy.get("account", "finm32800"), "caslake"
+    name = "gkr-report-" + uuid.uuid4().hex[:8]
+    args = [
+        "sbatch",
+        "--parsable",
+        "--account",
+        account,
+        "--partition",
+        partition,
+        "--job-name",
+        name,
+        "--output",
+        str(repair / "report-%j.log"),
+        str(HERE / "study.sbatch"),
+        str(run),
+        str(repair),
+        str(repair / "final"),
+    ]
+    if not allow_request(repair, account, partition, args):
+        return False
+    if prior:
+        atomic(repair / "report-attempts" / (prior["name"] + ".json"), prior)
+    record = {
+        "name": name,
+        "run": str(run),
+        "output": str(repair / "final"),
+        "account": account,
+        "partition": partition,
+        "created": time.time(),
+    }
+    atomic(receipt, record)
+    result = subprocess.run(args, cwd=HERE.parents[1], text=True, capture_output=True)
+    ids = JOB_ID.findall(result.stdout)
+    if result.returncode or len(ids) != 1:
+        record.update(
+            response=(result.stdout + result.stderr)[-2000:],
+            returncode=result.returncode,
+        )
+        if not ids and su_denied(record):
+            record["status"] = "allocation_rejected"
+            atomic(receipt, record)
+            print(
+                "RCC declined the final report for insufficient SUs; waiting for allocation",
+                flush=True,
+            )
+            return False
+        record["status"] = "unconfirmed"
+        atomic(receipt, record)
+        print(f"Reconcile report token {name} in Slurm and {receipt}", flush=True)
+        return False
     atomic(receipt, {**record, "job": ids[0]})
     print(
         "Submitted final checkpoint replay and both Jerry reports", ids[0], flush=True
     )
+    return True
 
 
 def main():
@@ -104,8 +131,11 @@ def main():
             )
             write_csv(repair / "status.csv", rows)
             if counts["accept"] == len(rows) and rows:
-                finish(run, repair)
-                return
+                with FileLock(str(repair / "submit.lock"), timeout=10):
+                    if finish(run, repair) or a.once:
+                        return
+                time.sleep(a.interval)
+                continue
             for flags in filters(rows, a.cpp_trees):
                 try:
                     subprocess.run(

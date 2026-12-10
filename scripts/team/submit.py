@@ -10,6 +10,7 @@ from pathlib import Path
 
 from campaign import atomic, catalog, read
 from filelock import FileLock, Timeout
+from slurm_budget import JOB_ID, allow_request, su_denied
 
 ROOT = Path(__file__).resolve().parents[2]
 RETRYABLE = {"TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "BOOT_FAIL"}
@@ -20,6 +21,8 @@ def pending_receipts(output):
     no_progress = defaultdict(int)
     for receipt in sorted((output / "submissions").glob("*.json")):
         rec = read(receipt)
+        if su_denied(rec):
+            continue
         indices = set(range(len(rec["pairs"])))
         if rec.get("job"):
             args = [
@@ -62,6 +65,11 @@ def main():
     p.add_argument("--models", nargs="+")
     p.add_argument("--years", type=int, nargs="+")
     p.add_argument("--submit", action="store_true")
+    p.add_argument(
+        "--check-allocation-now",
+        action="store_true",
+        help="Run the allocation preflight now after an explicit quota rejection",
+    )
     p.add_argument("--include-waiting", action="store_true")
     p.add_argument("--cpp-trees", action="store_true")
     p.add_argument("--parallel", type=int, default=3)
@@ -137,7 +145,6 @@ def main():
                 created=time.time(),
             )
             receipt = output / "submissions" / f"{tag}.json"
-            atomic(receipt, rec)
             policy = (
                 read(run / "policy.json") if (run / "policy.json").is_file() else {}
             )
@@ -186,12 +193,28 @@ def main():
                 str(receipt),
                 str(ROOT),
             ]
+            if not allow_request(
+                output, account, a.partition, args, check_now=a.check_allocation_now
+            ):
+                continue
+            rec.update(account=account, partition=a.partition)
+            atomic(receipt, rec)
             result = subprocess.run(args, capture_output=True, text=True)
-            ids = re.findall(
-                r"(?m)^\s*(?:Submitted batch job )?(\d+)(?:;[^\s]+)?\s*$", result.stdout
-            )
+            ids = JOB_ID.findall(result.stdout)
             if result.returncode or len(ids) != 1:
-                rec.update(response=(result.stdout + result.stderr)[-2000:])
+                rec.update(
+                    response=(result.stdout + result.stderr)[-2000:],
+                    returncode=result.returncode,
+                )
+                if not ids and su_denied(rec):
+                    rec["status"] = "allocation_rejected"
+                    atomic(receipt, rec)
+                    print(
+                        f"RCC declined {m} on {account}/{a.partition} for insufficient SUs; no job ID issued.",
+                        flush=True,
+                    )
+                    continue
+                rec["status"] = "unconfirmed"
                 atomic(receipt, rec)
                 raise RuntimeError(
                     f"Submission acknowledgement requires inspection. Check squeue -n {tag} and {receipt}: {rec['response']}"
