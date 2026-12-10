@@ -134,6 +134,16 @@ def verify_reports(run, repair, record, generation, count):
                 table = owner / period / f"table_{num:02}.csv"
                 if not table.is_file() or not table.stat().st_size:
                     return False
+            media = [(f"figure_{n:02}.png", b"\x89PNG\r\n\x1a\n") for n in (4, 5, 9)]
+            if owner != team / "ivonne":
+                media.append(("report.pdf", b"%PDF-"))
+            for name, header in media:
+                path = owner / period / name
+                if not path.is_file():
+                    return False
+                with path.open("rb") as stream:
+                    if stream.read(len(header)) != header:
+                        return False
     if not all(
         (team / p).is_file()
         for p in ("index.html", "chartbook.toml", "comparison/table_01_comparison.csv")

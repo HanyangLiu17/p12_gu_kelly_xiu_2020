@@ -116,6 +116,15 @@ def test_report_waits_for_matching_complete_grid(tmp_path, monkeypatch):
     (team / "comparison").mkdir()
     for path in ["index.html", "chartbook.toml", "comparison/table_01_comparison.csv"]:
         (team / path).write_text("results")
+    assert not report_phase(run, dest, rows)
+    for folder in [final, team / "jerry", team / "ivonne"]:
+        for period in ["original", "update"]:
+            for n in (4, 5, 9):
+                (folder / period / f"figure_{n:02}.png").write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                )
+            if folder != team / "ivonne":
+                (folder / period / "report.pdf").write_bytes(b"%PDF-1.4")
     assert report_phase(run, dest, rows)
     assert read(dest / "report-verified.json")["signature"] == generation
     assert (dest / "team-final").resolve() == team
