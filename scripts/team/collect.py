@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
@@ -31,6 +32,28 @@ def load_status(path):
         return {}, None
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     rows = {}
+    if text.lstrip().startswith("{"):
+        snapshot = json.loads(text)
+        jobs = {
+            j["job"]: j["state"] for j in (snapshot.get("slurm") or {}).get("jobs", [])
+        }
+        for row in snapshot["model_years"]:
+            key = int(row["year"]), row["model"]
+            if key in rows:
+                raise ValueError(f"Duplicate live model-year {key}")
+            job = row.get("job")
+            state = row["state"]
+            if state in ("SUBMITTED", "INTENT", "UNKNOWN"):
+                state = jobs.get(str(job), state)
+            rows[key] = dict(
+                ledger=state,
+                job=job,
+                reason=row.get("detail"),
+                decision=row["decision"],
+                replay=row["replay_status"],
+                source=row["source"],
+            )
+        return rows, snapshot["observed_utc"]
     for y, names in re.findall(r"^\s*(\d{4}):\s*\d+/13\s+([^\r\n]+)", text, re.M):
         for m in names.split(", "):
             rows[int(y), m.strip()] = {"ledger": "DONE"}
@@ -87,7 +110,11 @@ def interim(archive, jerry, comparison, live_status):
         opt = {}
         if key in fits.index and model in ("ENet", "GLM"):
             opt = json.loads(fits.at[key, "optimizer"])
-        if opt.get("converged") is False:
+        if live.get("source") == "repair" and live.get("decision") == "accept":
+            action = "refresh export with accepted repair"
+        elif live.get("decision") == "inspect":
+            action = "inspect repair receipt or replay"
+        elif opt.get("converged") is False:
             action = "refit selected solver"
         elif state == "BLOCKED":
             action = "diagnose and repair"
@@ -108,6 +135,8 @@ def interim(archive, jerry, comparison, live_status):
                 optimizer_converged=opt.get("converged"),
                 iterations=opt.get("iterations"),
                 latest_known_state=state,
+                latest_decision=live.get("decision"),
+                latest_replay=live.get("replay"),
                 job=live.get("job"),
                 reason=live.get("reason"),
                 action=action,
@@ -213,9 +242,9 @@ def interim(archive, jerry, comparison, live_status):
     )
 
 
-def collect(ivonne, jerry_input, output, handoff=None, status=None):
+def collect(ivonne, jerry_input, output, handoff=None, status=None, costs=None):
     output = output.resolve()
-    for inp in (ivonne, jerry_input, handoff, status):
+    for inp in (ivonne, jerry_input, handoff, status, costs):
         if inp is not None and (
             output == inp.resolve()
             or output in inp.resolve().parents
@@ -256,6 +285,9 @@ def collect(ivonne, jerry_input, output, handoff=None, status=None):
                 "figure_04.png",
                 "figure_05.png",
                 "figure_09.png",
+                "figure_04_data.csv",
+                "figure_05_data.csv",
+                "figure_09.csv",
             ):
                 shutil.copyfile(src / n, dest / n)
             itables.append(
@@ -319,6 +351,9 @@ def collect(ivonne, jerry_input, output, handoff=None, status=None):
                     "figure_04.png",
                     "figure_05.png",
                     "figure_09.png",
+                    "figure_04.csv",
+                    "figure_05.csv",
+                    "figure_09.csv",
                 ):
                     if (src / n).is_file():
                         shutil.copyfile(src / n, dest / n)
@@ -371,13 +406,28 @@ def collect(ivonne, jerry_input, output, handoff=None, status=None):
             (c / "fixture.txt").write_text(
                 "The two generated fixtures have different dates and observations. Both implementations produced six tables.\n"
             )
-        (root / "manifest.json").write_text(
-            json.dumps(
-                dict(schema="gkx-team-collection-v1", ivonne=clean, jerry=jmeta),
-                indent=2,
-                default=str,
-            )
-        )
+        manifest = dict(schema="gkx-team-collection-v1", ivonne=clean, jerry=jmeta)
+        if costs is not None:
+            sys.path.insert(0, str(ROOT / "src"))
+            from gkx_transaction_costs import REVIEW_FILES
+
+            receipt = json.loads((costs / "run_summary.json").read_bytes())
+            for key in ("sample", "profile", "periods"):
+                if receipt[key] != im[key]:
+                    raise ValueError(f"Extension and Ivonne inputs disagree on {key}")
+            dest = root / "transaction_costs"
+            dest.mkdir()
+            for name in REVIEW_FILES:
+                shutil.copyfile(costs / name, dest / name)
+            # The cumulative-wealth figure has an underlying monthly aggregate table in a full build.
+            for name in ("cost_paths.csv", "RESULTS.html"):
+                if (costs / name).is_file():
+                    shutil.copyfile(costs / name, dest / name)
+            manifest["transaction_costs"] = {
+                k: receipt[k]
+                for k in ("source_kind", "source_ref", "cost_bps", "common_months")
+            }
+        (root / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
         write_catalogue(root)
         if output.exists():
             old = Path(td) / "old"
@@ -399,5 +449,6 @@ if __name__ == "__main__":
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--handoff", type=Path)
     p.add_argument("--status", type=Path)
+    p.add_argument("--costs", type=Path)
     a = p.parse_args()
-    collect(a.ivonne, a.jerry, a.output, a.handoff, a.status)
+    collect(a.ivonne, a.jerry, a.output, a.handoff, a.status, a.costs)

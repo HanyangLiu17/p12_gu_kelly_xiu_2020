@@ -15,18 +15,30 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
 ## Run and compare both replications
 
-Ivonne's implementation uses `src/gkx_*.py`. Jerry's lives under `replications/jerry/`. The root `dodo.py` orchestrates them in separate Python processes. Each publishes its own tables. The collector creates `ivonne/`, `jerry/` and `comparison/` under the selected destination. Open the generated `index.html` to browse the tables, or use the accompanying `chartbook.toml` to build a combined catalog. Directory layout, Midway commands and recovery criteria are described in [Jerry's operating guide](replications/jerry/README.md).
+| Course task | Inputs and owner | Output |
+| --- | --- | --- |
+| `study` | Ivonne's panel, annual training and exhibit modules in `src/gkx_*.py` | Ivonne's six tables and three figures for each period |
+| `jerry_study` | Jerry's independent feature, model and report modules in [replications/jerry](replications/jerry/README.md) | Separate fixture or audited original and update |
+| `study_costs` / `transaction_costs` | Hanyang and Sally's shared cost calculation using Ivonne's freshly assembled / pinned monthly portfolios | Cost scenarios, turnover, returns, figures and source hashes |
+| `team_study` | Both independent studies and the extension from Ivonne's output | One directory containing `ivonne/`, `jerry/`, `transaction_costs/`, `comparison/`, an index and a ChartBook manifest |
+| `team_collect` | Ivonne's reviewed exhibits, Jerry's exported or final tables, and the pinned cost run | Same directory layout, using existing historical estimates |
+| `team_report` | Same verified inputs as `team_collect` | One LaTeX PDF with the original sample, update, cost extension and an independent Table 1 appendix |
+| `review_report` | Reviewed historical aggregates and the cost extension | Course LaTeX PDF, with original and update coverage |
+
+From a clean clone, run the course workflow with Python 3.12 and uv. The default fits both offline fixtures, runs both test suites and builds their shared output. The fixture studies use different generated securities and dates.
 
 ```bash
 uv sync --locked --python 3.12
-uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit team_study
+uv run --locked python -m doit
 ```
 
-This runs two offline fixtures in `_output/team-fixture`. Their generated dates and securities differ. For the actual historical aggregates and an existing Jerry interim export, run the following from the root. `handoff` and `jerry_status` are optional. `team_output` is a dedicated result directory.
+Open `_output/team-fixture/index.html`. For historical tables already exported from Midway, use the following command. A handoff archive enables checks against Ivonne's publication. An optional `jerry_status=/path/to/gkx-midway-status.json` incorporates a timestamped Midway status snapshot.
 
 ```bash
-uv run --locked python -m doit jerry_tables=/path/to/tables.zip handoff=/path/to/gkx_handoff_final_v3.zip team_output=_output/team-review team_collect
+uv run --locked python -m doit jerry_tables=/path/to/tables.zip handoff=/path/to/gkx_handoff_final_v3.zip team_output=_output/team-review team_report
 ```
+
+The historical command also writes `_output/team-report/report.pdf`. LaTeX uses a working TeX Live installation or Tectonic.
 
 For full independent historical computation, produce the signed Jerry campaign using its launcher and repair jobs; the original and update periods are rendered from its checked models. Ivonne's `study` uses her own prepared panel. The combined PyDoit entry point accepts both, retains the original period stocks and update stocks for each implementation, and gathers the tables after both have finished. Execute this heavy step on a compute node or workstation. The `appendix` profile and `GKX_NN_MACRO_SCALE=0` identify Ivonne's v3 run.
 
@@ -35,7 +47,7 @@ export GKX_NN_MACRO_SCALE=0
 uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit mode=historical profile=appendix end=2025-12 prepared=/path/to/ivonne-prepared output=/path/to/ivonne-run jerry_run=/path/to/latest-run jerry_repair=/path/to/gkx-repair-v1 jerry_final=/path/to/gkx-repair-v1/final team_output=_output/team-historical team_study
 ```
 
-The root `uv.lock` is part of Ivonne's historical checkpoint fingerprint. The small Jerry overlay adds PDF and WRDS drivers while preserving that fingerprint. The default ChartBook continues to consume Ivonne's tables. Jerry's catalog uses the names and score conventions of his implementation. The cross-check retains both observation counts, flags nonconverged fits, and only computes Table 1 differences on complete matching calendars. The two implementations can select different stock-months within those calendars.
+The root `uv.lock` is part of Ivonne's historical checkpoint fingerprint. The Jerry tasks load their two pinned PDF and WRDS drivers when needed while preserving that fingerprint. The default ChartBook continues to consume Ivonne's tables. Jerry's catalog uses the names and score conventions of his implementation. The cross-check retains both observation counts, flags nonconverged fits, and only computes Table 1 differences on complete matching calendars. The two implementations can select different stock-months within those calendars.
 
 ## Research question
 

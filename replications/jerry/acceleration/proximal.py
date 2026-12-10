@@ -29,13 +29,14 @@ class SplineDesign:
 class Matrix:
     """Use double accumulation; cap the extra dense double cache per worker."""
 
-    def __init__(self, x, columns, budget):
+    def __init__(self, x, columns, budget, gpu=None):
         self.x = x
         self.cols = columns
         width = x.shape[1] if columns is None else len(columns)
         self.step = max(1, min(len(x), (32 * 2**20) // max(8, 12 * width)))
         self.cache = None
-        if width and len(x) * width * 8 <= budget:
+        self.device = gpu.matrix(x, columns, self.step, self.block) if gpu else None
+        if self.device is None and width and len(x) * width * 8 <= budget:
             self.cache = np.empty((len(x), width), dtype="f8")
             for lo in range(0, len(x), self.step):
                 self.cache[lo : lo + self.step] = self.block(lo)
@@ -50,7 +51,18 @@ class Matrix:
             part if self.cols is None else part[:, self.cols], dtype="f8", order="C"
         )
 
+    def close(self):
+        if self.device:
+            self.device.close()
+            self.device = None
+
+    def __del__(self):
+        if getattr(self, "device", None):
+            self.close()
+
     def product(self, b):
+        if self.device:
+            return self.device.product(b)
         if self.cache is not None:
             return self.cache @ b
         out = np.empty(len(self.x))
@@ -59,6 +71,8 @@ class Matrix:
         return out
 
     def transpose(self, r):
+        if self.device:
+            return self.device.product(r, True)
         if self.cache is not None:
             return self.cache.T @ r
         width = self.x.shape[1] if self.cols is None else len(self.cols)
@@ -90,6 +104,7 @@ def solve(
     tolerance=1e-7,
     resume=None,
     save=None,
+    gpu=None,
 ):
     """Certify all groups and the intercept, including features outside the working set."""
     from gkx.models import LinearFit
@@ -102,7 +117,7 @@ def solve(
     groups = x.shape[1] // width
     l1 = penalty / 2 if knots is None else penalty
     l2 = penalty / 2 if knots is None else 0.0
-    full = Matrix(x, None, 0)
+    full = Matrix(x, None, 0, gpu)
     beta = np.zeros((groups, width))
     intercept = float(np.mean(y))
     active = np.empty(0, dtype=int)
@@ -134,7 +149,7 @@ def solve(
             ]
             active = np.union1d(active, take)
         columns = (active[:, None] * width + np.arange(width)).ravel()
-        design = Matrix(x, columns, budget)
+        design = Matrix(x, columns, budget, gpu)
         p = np.r_[intercept, beta[active].ravel()]
         z = p.copy()
         momentum = 1.0
@@ -181,6 +196,7 @@ def solve(
                 break
         intercept = float(p[0])
         beta[active] = p[1:].reshape(-1, width)
+        design.close()
         del design
         if time.monotonic() - last >= 45 or steps >= max_iter:
             log(
@@ -189,6 +205,17 @@ def solve(
             if save:
                 save((beta, intercept, active, steps, rate))
             last = time.monotonic()
+    full.close()
+    if gpu and gpu.used:
+        cpu = Matrix(x, None, 0)
+        residual = cpu.product(beta.ravel()) + intercept - y
+        clipped = np.clip(residual, -delta, delta)
+        gradient = cpu.transpose(clipped / n).reshape(groups, width) + l2 * beta
+        kkt = max(
+            abs(float(clipped.mean())),
+            float(stationarity(beta, gradient, l1).max(initial=0)),
+        )
+        log(f"ENet independent CPU KKT={kkt:.3g} tolerance={tolerance:.3g}")
     clipped = np.clip(residual, -delta, delta)
     objective = float(
         clipped @ (residual - 0.5 * clipped) / n

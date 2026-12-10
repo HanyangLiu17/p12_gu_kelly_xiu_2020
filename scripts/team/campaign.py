@@ -75,7 +75,28 @@ def check_fit(folder, year, model, profile, *, historical=True):
     return f
 
 
+def size_time(folder):
+    identity = {}
+    for name in FILES:
+        stat = (folder / name).stat()
+        identity[name] = [stat.st_size, stat.st_mtime_ns]
+    return identity
+
+
+def certified_candidate(entry):
+    opt = entry.get("optimizer") or {}
+    tolerance = opt.get("kkt_tolerance", 0)
+    residual = opt.get("kkt_residual", float("inf"))
+    return (
+        opt.get("converged") is True
+        and 0 <= residual <= tolerance <= 1e-7
+        and tolerance > 0
+    )
+
+
 def catalog(run, repair=None):
+    run = run.resolve()
+    repair = repair.resolve() if repair is not None else None
     info, cfg, led = (read(run / f"{n}.json") for n in ("ready", "run", "ledger"))
     quality = {}
     if repair is not None and (repair / "quality.json").is_file():
@@ -103,6 +124,8 @@ def catalog(run, repair=None):
                 converged=None,
                 source="campaign",
                 signature=source["signature"],
+                replay_status="unchecked",
+                solver_evidence="",
             )
             locations = [
                 (Path(source["path"]) / "years" / str(year), source["signature"]),
@@ -130,6 +153,12 @@ def catalog(run, repair=None):
                     converged=opt.get("converged"),
                     decision="accept",
                 )
+                if model in PENALIZED:
+                    row["solver_evidence"] = (
+                        "selected fit"
+                        if any("optimizer" not in s for s in f["validation_scores"])
+                        else "validation grid"
+                    )
                 if model in PENALIZED and (
                     opt.get("converged") is not True
                     or any(
@@ -153,39 +182,75 @@ def catalog(run, repair=None):
             if repair is not None:
                 d = repair / "accepted" / str(year) / model
                 if (d / "recovery.json").exists():
-                    rec = read(d / "recovery.json")
-                    if (
-                        rec["source_signature"] != source["signature"]
-                        or rec["campaign_signature"] != info["signature"]
-                    ):
-                        raise ValueError(f"Foreign repair output at {d}")
-                    f = check_fit(d, year, model, cfg["profile"])
-                    for name in FILES:
-                        if rec["bytes"][name] != (d / name).stat().st_size:
-                            raise ValueError(f"Repair size mismatch at {d / name}")
-                    if model in PENALIZED and f["optimizer"]["converged"] is not True:
-                        raise ValueError(f"Unconverged repair at {d}")
-                    opt = f.get("optimizer", {})
+                    try:
+                        rec = read(d / "recovery.json")
+                        if (rec["source_signature"], rec["campaign_signature"]) != (
+                            source["signature"],
+                            info["signature"],
+                        ):
+                            raise ValueError(
+                                "Repair belongs to another campaign or model"
+                            )
+                        f = check_fit(d, year, model, cfg["profile"])
+                        if any(
+                            rec["bytes"][n] != (d / n).stat().st_size for n in FILES
+                        ):
+                            raise ValueError(
+                                "Repair file size differs from acceptance receipt"
+                            )
+                        if model in PENALIZED and not all(
+                            certified_candidate(entry)
+                            for entry in [f, *f["validation_scores"]]
+                        ):
+                            raise ValueError(
+                                "Missing or failed candidate KKT certificate"
+                            )
+                    except (KeyError, TypeError, OSError, ValueError) as exc:
+                        row.update(
+                            decision="inspect",
+                            source="repair",
+                            path="",
+                            detail=f"{d}: {exc}",
+                        )
+                    else:
+                        opt = f.get("optimizer", {})
+                        row.update(
+                            decision="accept",
+                            source="repair",
+                            path=str(d),
+                            detail="",
+                            iterations=opt.get("iterations"),
+                            converged=opt.get("converged"),
+                            solver_evidence="full-grid KKT"
+                            if model in PENALIZED
+                            else "",
+                            replay_status="at repair acceptance",
+                        )
+                elif d.exists():
                     row.update(
-                        decision="accept",
+                        decision="inspect",
                         source="repair",
-                        path=str(d),
-                        detail="",
-                        iterations=opt.get("iterations"),
-                        converged=opt.get("converged"),
+                        path="",
+                        detail=f"Missing recovery receipt at {d}",
                     )
             q = quality.get(f"{year}/{model}", {})
-            if q.get("path") == row["path"] and q.get("ok") is False:
-                folder = Path(row["path"])
-                if all(
-                    [(folder / name).stat().st_size, (folder / name).stat().st_mtime_ns]
-                    == v
-                    for name, v in q["identity"].items()
-                ):
-                    row.update(
-                        decision="in_flight" if state in ACTIVE else "refit",
-                        detail="replay: " + q.get("issue", "failed"),
-                    )
+            if row["path"] and q.get("path") == row["path"]:
+                try:
+                    current = q.get("identity") == size_time(Path(row["path"]))
+                except OSError:
+                    current = False
+                if current:
+                    row["replay_status"] = "verified" if q["ok"] else "failed"
+                    if not q["ok"]:
+                        decision = (
+                            "inspect"
+                            if row["source"] == "repair"
+                            else ("in_flight" if state in ACTIVE else "refit")
+                        )
+                        row.update(
+                            decision=decision,
+                            detail="replay: " + q.get("issue", "failed"),
+                        )
             rows.append(row)
     return rows
 
@@ -201,10 +266,16 @@ def scheduler(run):
         )
     except (OSError, KeyError, subprocess.SubprocessError) as e:
         print(f"Slurm queue unavailable: {e}", flush=True)
-        return
+        return {"available": False, "error": str(e)}
     print("job | name | state | elapsed | limit | node/reason")
+    rows = []
+    columns = ("job", "name", "state", "elapsed", "limit", "reason")
     for line in r.stdout.splitlines():
         print(line)
+        fields = line.strip().split("|", 5)
+        if len(fields) == len(columns):
+            rows.append(dict(zip(columns, fields)))
+    return {"available": True, "jobs": rows}
 
 
 PROGRESS = re.compile(
@@ -221,6 +292,22 @@ def tail(path, limit=220):
     except FileNotFoundError:
         return ""
     last = next((line[-limit:] for line in reversed(lines) if line.strip()), "")
+    solver_pattern = r"penalty=(\S+) steps=(\d+)/(\d+) active=\S+ preceding_full_KKT=\S+ elapsed_s=(\d+)"
+    now = re.search(solver_pattern, last)
+    if now:
+        for line in reversed(lines[:-1]):
+            old = re.search(solver_pattern, line)
+            if not old:
+                if " candidate " in line:
+                    break
+                continue
+            if old[1] != now[1] or old[3] != now[3]:
+                break
+            steps, seconds = int(now[2]) - int(old[2]), int(now[4]) - int(old[4])
+            if min(steps, seconds) > 0:
+                return f"{last} | {60 * steps / seconds:.1f} solver steps/min"
+            break
+        return last
     latest = PROGRESS.match(last)
     if latest is None:
         return last
@@ -258,6 +345,11 @@ def main():
     p.add_argument("run", type=Path)
     p.add_argument("--repair", type=Path)
     p.add_argument("--csv", type=Path)
+    p.add_argument(
+        "--json",
+        type=Path,
+        help="Atomically replace a portable model-year status snapshot",
+    )
     p.add_argument("--watch", type=int, metavar="SECONDS")
     p.add_argument("--slurm", action="store_true")
     a = p.parse_args()
@@ -276,6 +368,8 @@ def main():
             f"{ok}/{total} accepted after metadata checks",
             dict(counts),
         )
+        replay_counts = Counter(r["replay_status"] for r in rows)
+        print("Checkpoint replay:", dict(replay_counts))
         if previous is None:
             previous = (now, ok)
         elif now > previous[0]:
@@ -285,19 +379,20 @@ def main():
             )
         if a.csv:
             write_csv(a.csv, rows)
-        if a.slurm:
-            scheduler(run)
+        queue = scheduler(run) if a.slurm else None
+        stages = {}
         ledger = read(run / "ledger.json")["tasks"]
         for r in rows:
-            if r["decision"] == "refit":
+            if r["decision"] in ("refit", "inspect"):
                 print(
-                    f"  refit {r['year']}/{r['model']}: {r['detail']} (iterations={r['iterations']}, last Slurm={r['last_slurm']})"
+                    f"  {r['decision']} {r['year']}/{r['model']}: {r['detail']} (iterations={r['iterations']}, last Slurm={r['last_slurm']})"
                 )
             if r["decision"] == "in_flight" and r["job"]:
                 att = ledger[f"{r['year']}/{r['model']}"]["attempts"][-1]
                 path = run / "logs" / f"{att['token']}-{att['job']}.log"
                 line = tail(path)
                 if line:
+                    stages[str(r["job"])] = line
                     print(
                         f"  {r['year']}/{r['model']} job={r['job']} log_age_min={(now - path.stat().st_mtime) / 60:.1f} {line}"
                     )
@@ -307,7 +402,23 @@ def main():
                 key=lambda p: p.stat().st_mtime,
                 reverse=True,
             )[:8]:
-                print("  repair", log.name, tail(log))
+                stages[log.name] = tail(log)
+                print("  repair", log.name, stages[log.name])
+        if a.json:
+            atomic(
+                a.json,
+                dict(
+                    observed_utc=datetime.now(timezone.utc).isoformat(
+                        timespec="seconds"
+                    ),
+                    campaign_signature=read(run / "ready.json")["signature"],
+                    decisions=dict(counts),
+                    replay=dict(replay_counts),
+                    slurm=queue,
+                    stages=stages,
+                    model_years=rows,
+                ),
+            )
         sys.stdout.flush()
         if not a.watch:
             return

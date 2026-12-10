@@ -1,7 +1,10 @@
 """Run the FINM 32800 study in PyDoit with an offline default."""
 
 import hashlib
+import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -126,8 +129,10 @@ DOIT_CONFIG = {
     "backend": "sqlite3",
     "dep_file": str(ROOT / f".doit-db-{MODE}.sqlite"),
     "default_tasks": (
-        ["tests", "study_costs", "transaction_costs"]
+        ["tests", "jerry_tests", "team_study", "transaction_costs"]
         if MODE == "fixture"
+        else ["tests", "team_study"]
+        if get_var("jerry_run") and get_var("jerry_repair")
         else ["tests", "study_costs"]
     ),
 }
@@ -578,12 +583,32 @@ JERRY_TABLES = get_var("jerry_tables")
 IVONNE_RESULTS = Path(get_var("ivonne_results", ROOT / "publication/p12")).resolve()
 
 
+def jerry_python():
+    """Use the course lock and add only Jerry's pinned PDF and WRDS drivers."""
+    if all(importlib.util.find_spec(n) for n in ("pypdf", "psycopg")):
+        return [sys.executable]
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RuntimeError(
+            "Install scripts/team/jerry-requirements.txt or run this project with uv."
+        )
+    return [
+        uv,
+        "run",
+        "--locked",
+        "--project",
+        str(ROOT),
+        "--with-requirements",
+        str(TEAM / "jerry-requirements.txt"),
+        "python",
+    ]
+
+
 def task_jerry_tests():
     """Run Jerry's research and Midway scheduler tests with his own import paths."""
-    import subprocess
 
     def run_tests():
-        subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=JERRY, check=True)
+        subprocess.run([*jerry_python(), "-m", "pytest", "-q"], cwd=JERRY, check=True)
 
     return {"actions": [run_tests], "verbosity": 2}
 
@@ -591,23 +616,50 @@ def task_jerry_tests():
 def task_jerry_study():
     """Fit the Jerry fixture or render verified original and update campaign results."""
     if MODE == "fixture":
-        action = [
-            sys.executable,
-            str(JERRY / "src/run_gkx.py"),
-            "run",
-            "--data",
-            "debug",
-            "--root",
-            str(JERRY_WORK),
-        ]
+
+        def run_fixture():
+            subprocess.run(
+                [
+                    *jerry_python(),
+                    str(JERRY / "src/run_gkx.py"),
+                    "run",
+                    "--data",
+                    "debug",
+                    "--root",
+                    str(JERRY_WORK),
+                ],
+                check=True,
+            )
+
+        action = run_fixture
     elif JERRY_RUN and JERRY_REPAIR:
-        action = [
-            sys.executable,
-            str(TEAM / "finalize_jerry.py"),
-            JERRY_RUN,
-            JERRY_REPAIR,
-            str(JERRY_FINAL),
-        ]
+
+        def assemble():
+            python = (Path(JERRY_RUN) / "python.path").read_text().strip()
+            subprocess.run(
+                [
+                    python,
+                    str(TEAM / "verify_fit.py"),
+                    JERRY_RUN,
+                    JERRY_REPAIR,
+                    "--repair",
+                    JERRY_REPAIR,
+                    "--fresh",
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    python,
+                    str(TEAM / "finalize_jerry.py"),
+                    JERRY_RUN,
+                    JERRY_REPAIR,
+                    str(JERRY_FINAL),
+                ],
+                check=True,
+            )
+
+        action = assemble
     else:
         return {"actions": [(require_jerry_inputs,)], "verbosity": 2}
     # The scientific runners reuse their signed inputs and checkpoints.
@@ -628,7 +680,7 @@ def task_team_study():
         else JERRY_FINAL
     )
     return {
-        "task_dep": ["study", "jerry_study"],
+        "task_dep": ["study_costs", "jerry_study"],
         "actions": [
             [
                 sys.executable,
@@ -637,6 +689,8 @@ def task_team_study():
                 str(OUTPUT),
                 "--jerry",
                 str(source),
+                "--costs",
+                str(OUTPUT / "transaction_costs"),
                 "--output",
                 str(TEAM_OUT),
             ]
@@ -662,6 +716,8 @@ def task_team_collect():
             str(IVONNE_RESULTS),
             "--jerry",
             JERRY_TABLES,
+            "--costs",
+            str(COST_OUTPUT.resolve()),
             "--output",
             str(
                 Path(
@@ -674,4 +730,26 @@ def task_team_collect():
                 args.extend([flag, get_var(name)])
         subprocess.run(args, check=True)
 
-    return {"actions": [collect_review], "verbosity": 2}
+    return {
+        "actions": [collect_review],
+        "task_dep": ["transaction_costs"],
+        "verbosity": 2,
+    }
+
+
+def task_team_report():
+    """Build one historical LaTeX paper with the extension and the independent comparison."""
+
+    def build():
+        sys.path.insert(0, str(TEAM))
+        from report import render
+
+        team = Path(
+            get_var("team_output", config("OUTPUT_DIR") / "team-review")
+        ).resolve()
+        dest = Path(
+            get_var("team_report_dir", config("OUTPUT_DIR") / "team-report")
+        ).resolve()
+        render(team, IVONNE_RESULTS, dest, COST_BPS)
+
+    return {"task_dep": ["team_collect"], "actions": [build], "verbosity": 2}

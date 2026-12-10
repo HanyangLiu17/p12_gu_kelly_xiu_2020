@@ -9,7 +9,7 @@ from gkx_site_publication import _public_summary, stage
 from gkx_transaction_costs import run
 
 
-def build_review(publication, destination, *, cost_bps="0,5,10,25,50"):
+def build_review(publication, destination, *, cost_bps="0,5,10,25,50", appendix=None):
     """Stage the fixed publication and regenerate cost exhibits and PDF.
 
     An existing destination can be reused for different fee grids if its
@@ -45,7 +45,7 @@ def build_review(publication, destination, *, cost_bps="0,5,10,25,50"):
         publication=source,
         cost_grid=[float(value) for value in cost_bps.split(",")],
     )
-    write_report(destination)
+    write_report(destination, appendix=appendix)
 
 
 if __name__ == "__main__":

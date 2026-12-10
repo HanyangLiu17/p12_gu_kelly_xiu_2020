@@ -72,6 +72,11 @@ def main():
     )
     p.add_argument("--include-waiting", action="store_true")
     p.add_argument("--cpp-trees", action="store_true")
+    p.add_argument(
+        "--gpu-enet",
+        action="store_true",
+        help="Request one GPU for ENet and benchmark FP64 against CPU on the training fold",
+    )
     p.add_argument("--parallel", type=int, default=3)
     p.add_argument("--max-iter", type=int, default=6000)
     p.add_argument("--cache-mib", type=int, default=2048)
@@ -95,6 +100,8 @@ def main():
     known = set(info["models"])
     if a.models and set(a.models) - known:
         p.error("Unknown model in filter")
+    if a.gpu_enet and (a.models != ["ENet"] or a.partition == "caslake"):
+        p.error("--gpu-enet requires --models ENet and a GPU-capable --partition")
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(output / "submit.lock"), timeout=10):
         if a.include_waiting:
@@ -129,6 +136,8 @@ def main():
             presort_bytes=a.presort_gib * 2**30,
             cpp_trees=a.cpp_trees,
         )
+        if a.gpu_enet:
+            settings["try_gpu_enet"] = True
         for m, pairs in groups.items():
             print(m, len(pairs), ",".join(str(y) for y, _ in pairs), flush=True)
             if not a.submit:
@@ -169,6 +178,7 @@ def main():
             args = [
                 "sbatch",
                 "--parsable",
+                *(["--gpus=1"] if a.gpu_enet else []),
                 "--account",
                 account,
                 "--partition",

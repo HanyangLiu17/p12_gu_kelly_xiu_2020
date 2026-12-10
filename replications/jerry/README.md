@@ -14,22 +14,23 @@ The research code and annual model parameters come from `jiarui/gkx-replication-
 
 ## Existing Midway campaign
 
-From the **root of the integration checkout** on Midway3, set the paths once.
+Run these commands from the integration checkout on a Midway login node.
+
+```bash
+bash scripts/team/midway.sh status
+bash scripts/team/midway.sh plan
+bash scripts/team/midway.sh start
+bash scripts/team/midway.sh watch 60
+```
+
+`status` exports `~/gkx-midway-status.json` with its observation time, live Slurm states, checkpoint replay evidence and current solver stages. `plan` prints eligible model-years. `start` hands over the supervisor for this campaign on the same login node and preserves running Slurm jobs, rental reservations and accepted weights. A tmux session with a `gkx-review-` prefix owns the new watcher. Inspect `gkx-repair-v1/supervisor.log` for submissions and quota checks. The supervisor watches the final job through a fresh checkpoint replay, two historical reports and the collection. It writes the verified locations and their signature to `gkx-repair-v1/report-verified.json`. Each report attempt has its own directory. When earlier physical output directories exist, the receipt identifies the current version.
+
+For direct worker commands, set the existing campaign paths once.
 
 ```bash
 R=/project/finm32800/$USER/p12-gkx/latest-run
 D="$(dirname "$(realpath "$R")")/gkx-repair-v1"
 P=$(cat "$R/python.path")
-"$P" scripts/team/campaign.py "$R" --repair "$D" --slurm
-"$P" scripts/team/submit.py "$R" "$D"
-```
-
-To let the login-node supervisor cycle independently, run the following from the integration root. It submits a pilot for each penalized model, waits for local checkpoint replay, then releases the remaining eligible years. Each poll rereads the baseline ledger. A separate report allocation starts after all pairs are accepted. Its job ID is recorded in `D/report-submission.json`; completion and final exhibits are reported by Slurm and the report job. The running tmux session stores status in `D/status.csv` and its terminal output in `D/supervisor.log`.
-
-```bash
-mkdir -p "$D"
-tmux new-session -d -s gkx-repair-v1 bash scripts/team/watch-repairs.sh "$R" "$D" "$PWD"
-tail -n 18 "$D/supervisor.log"
 ```
 
 To start one affected ENet year as a pilot, use the same command with a year filter. The next command dispatches the remaining eligible ENet and GLM years after the pilot has been reviewed. `--parallel` limits simultaneously running array elements per model. `--hours`, `--memory-gib`, `--cpus`, and `--partition` can be set for a specific allocation. The baseline controller continues managing waiting and submitted pairs. Accepted repairs stay in `D/accepted/YEAR/MODEL/` with their own hashes and replay results.
@@ -43,11 +44,11 @@ To start one affected ENet year as a pilot, use the same command with a year fil
 "$P" scripts/team/submit.py "$R" "$D" --models ENet GLM --parallel 3 --submit
 ```
 
-The monitor prints Slurm elapsed time and time limits, recent log output, and an observed rate and remaining time for a tree path or importance pass when two progress counts are available.
+The monitor prints Slurm elapsed time and time limits, recent log output, and an observed rate and remaining time for a tree path or importance pass when two progress counts are available. ENet and GLM display current penalty, active groups, preceding full KKT residual and solver steps per minute. Their iteration cap is a ceiling.
 
 The NN worker preserves the training order, optimizer and seeds. If folding batch normalization into the next affine layer fails the original numerical tolerance on the validation probe, it stores the original weights and normalization buffers and replays PyTorch inference in the original order. The checkpoint and test predictions must still pass replay. The repair worker can use the installed C++ compiler and also runs with NumPy and BLAS. The earlier benchmark launcher required Rust; the new worker runs with the existing Python environment.
 
-The repair job reads the exact frozen training/validation/test windows, seed and validation grid. ENet and GLM use the same Huber threshold and penalties as the baseline. All candidates must satisfy a full-design KKT residual tolerance of `1e-7`. Fitted values can change after convergence. The GLM evaluates four spline terms per active group and limits the FP64 cache. A C++ spline kernel must match the NumPy basis on the fold. The optional GBRT `--cpp-trees` backend requires scikit-learn 1.5.2, a memory budget, identical tree splits and validation predictions on a subset, and a shorter pilot time. Its full-sample speed and equivalence still depend on the fold. Existing GBRT workers use their frozen implementation.
+The repair job reads the exact frozen training/validation/test windows, seed and validation grid. ENet and GLM use the same Huber threshold and penalties as the baseline. All candidates must satisfy a full-design KKT residual tolerance of `1e-7`. Fitted values can change after convergence. The GLM evaluates four spline terms per active group and limits the FP64 cache. A C++ spline kernel must preserve the NumPy dtype contract, match its result on the training fold and win its timing pilot. GPU users may pass `--models ENet --gpu-enet --partition <gpu-partition>` to benchmark double-precision matrix products against the CPU and check the solution on the CPU. Legacy baseline files expose convergence of the selected penalty. New repairs retain all candidate certificates. The optional GBRT `--cpp-trees` backend requires scikit-learn 1.5.2, a memory budget, identical tree splits and validation predictions on a subset, and a shorter pilot time. Its full-sample speed and equivalence still depend on the fold. Existing GBRT workers use their frozen implementation.
 
 `submit.py` records an intent before invoking Slurm. An interrupted acknowledgement leaves the token in `D/submissions/`; reconcile the token with `squeue` and `sacct` before retrying. Another invocation skips submitted pairs. After Slurm reports a timeout, OOM, preemption or node failure, it can submit the outstanding pairs again using saved candidates. A deterministic failure needs its log and a corrected code version. Use a new repair directory for a changed protocol after a failed attempt. An existing acceptance remains available for comparison.
 

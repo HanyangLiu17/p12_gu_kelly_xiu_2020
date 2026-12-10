@@ -26,7 +26,7 @@ sys.path.insert(0, str(ACCEL))
 def install_search(work, lib, settings, log):
     import resume_fit
     from gkx import models, training
-    from native import spline, tree_backend
+    from native import qualify_spline, spline, tree_backend
     from proximal import SplineDesign, solve
 
     resume_fit.enable(work / "baseline")
@@ -63,18 +63,22 @@ def install_search(work, lib, settings, log):
                     seed,
                     device,
                 )
+        gpu = None
+        if (
+            name == "ENet"
+            and settings.get("try_gpu_enet")
+            and os.environ.get("GKX_CPU_ONLY") != "1"
+        ):
+            from gpu_blas import QualifiedGPU
+
+            gpu = QualifiedGPU(log)
         knots = None
         features = xt
         backend = "blas-working-set"
+        pilot = {}
         if name == "GLM":
-            native_ok = False
-            if lib is not None:
-                probe = xt[:: max(1, len(xt) // 256)][:256]
-                k = np.quantile(probe, [0.25, 0.5, 0.75], axis=0).astype("f4")
-                native_ok = np.array_equal(
-                    models.spline_basis(probe, k),
-                    spline(probe, k, models.spline_basis, lib),
-                )
+            native_ok, pilot = qualify_spline(xt, models.spline_basis, lib)
+            log(f"GLM training-fold spline pilot {pilot}")
             if native_ok:
                 baseline_basis = models.spline_basis
                 models.spline_basis = lambda x, k: spline(x, k, baseline_basis, lib)
@@ -86,7 +90,7 @@ def install_search(work, lib, settings, log):
                 cols = slice(start, start + batch)
                 knots[:, cols] = np.quantile(xt[:, cols], [0.25, 0.5, 0.75], axis=0)
             features = SplineDesign(xt, knots, models.spline_basis)
-        atomic(work / "backend.json", {"backend": backend})
+        atomic(work / "backend.json", {"backend": backend, "spline_pilot": pilot})
         log(
             f"{name} backend={backend} design={features.shape} cache_MiB={settings['cache_bytes'] // 2**20}"
         )
@@ -100,18 +104,45 @@ def install_search(work, lib, settings, log):
             if done.exists():
                 fit, mse = resume_fit.load(done)
             else:
-                fit = solve(
-                    features,
-                    yt,
-                    params["penalty"],
-                    knots,
-                    settings["max_iter"],
-                    settings["cache_bytes"],
-                    log,
-                    tolerance=settings["tolerance"],
-                    resume=resume_fit.load(state) if state.is_file() else None,
-                    save=lambda s: resume_fit.store(state, s),
-                )
+
+                def run_solver(accelerator, initial):
+                    return solve(
+                        features,
+                        yt,
+                        params["penalty"],
+                        knots,
+                        settings["max_iter"],
+                        settings["cache_bytes"],
+                        log,
+                        tolerance=settings["tolerance"],
+                        resume=initial,
+                        save=lambda s: resume_fit.store(state, s),
+                        gpu=accelerator,
+                    )
+
+                initial = resume_fit.load(state) if state.is_file() else None
+                gpu_used = False
+                if gpu:
+                    before = gpu.used
+                    try:
+                        fit = run_solver(gpu, initial)
+                    except (RuntimeError, FloatingPointError) as exc:
+                        log(
+                            f"GPU candidate failed; restarting this penalty on CPU: {exc}"
+                        )
+                        fit = run_solver(None, None)
+                    else:
+                        gpu_used = gpu.used > before
+                        if gpu_used and not fit.optimizer["converged"]:
+                            log("CPU certificate failed; restarting candidate on CPU")
+                            fit = run_solver(None, None)
+                            gpu_used = False
+                else:
+                    fit = run_solver(None, initial)
+                if name == "ENet":
+                    fit.optimizer["working_set_backend"] = (
+                        "cuda-fp64+cpu-kkt" if gpu_used else "cpu"
+                    )
                 if not fit.optimizer["converged"]:
                     raise RuntimeError(
                         f"{name} candidate {params} at iteration cap: {fit.optimizer}"
@@ -132,6 +163,21 @@ def install_search(work, lib, settings, log):
             )
             if mse < best_loss:
                 best, best_p, best_loss = fit, params, mse
+        if gpu:
+            # Retain pilot evidence even when the CPU wins every comparison.
+            used = any(
+                v["optimizer"].get("working_set_backend") == "cuda-fp64+cpu-kkt"
+                for v in scores
+            )
+            atomic(
+                work / "backend.json",
+                {
+                    "backend": backend + ("+cuda-fp64" if used else ""),
+                    "cuda_matrix_allocations": gpu.used,
+                    "gpu_pilots": gpu.pilots,
+                },
+            )
+            gpu.close()
         return best, best_p, scores
 
     training.fit_best = search
@@ -169,7 +215,7 @@ def main():
         ):
             log(f"Skipped {year}/{name}: {row['decision']}")
             return
-        if target.exists():
+        if row["decision"] == "inspect" or target.exists():
             raise ValueError(
                 f"Existing repair failed validation at {target}; select a new output for a replacement"
             )
@@ -224,6 +270,13 @@ def main():
                 for k in ("numpy", "scikit-learn", "scipy", "torch", "pyarrow")
             },
             python=sys.version.split()[0],
+            device_policy=(
+                "qualified-cuda-fp64"
+                if name == "ENet"
+                and settings.get("try_gpu_enet")
+                and os.environ.get("GKX_CPU_ONLY") != "1"
+                else "cpu"
+            ),
         )
         work = (
             out
@@ -264,8 +317,13 @@ def main():
             test = panel.loc[panel.target_date.dt.year.eq(year)]
             check = replay(folder, test, year, name, cfg["profile"])
             comparison = None
-            if row["path"]:
-                old = pd.read_csv(Path(row["path"]) / "predictions.csv")
+            old_predictions = (
+                Path(row["path"]) / "predictions.csv"
+                if row["path"]
+                else run.parent / "previous" / str(year) / name / "predictions.csv"
+            )
+            if old_predictions.is_file():
+                old = pd.read_csv(old_predictions)
                 new = pd.read_csv(folder / "predictions.csv")
                 keys = ["date", "permno", "model"]
                 joined = old.merge(

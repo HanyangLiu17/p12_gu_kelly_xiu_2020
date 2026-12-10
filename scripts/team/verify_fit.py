@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from filelock import FileLock
-from campaign import FILES, atomic, catalog, check_fit, read, write_csv
+from campaign import FILES, atomic, catalog, check_fit, read, size_time, write_csv
 
 
 def setup(run):
@@ -32,12 +32,6 @@ def setup(run):
     info = read(run / "ready.json")
     common.set_clock(pd.Period(info["train_end"], freq="M").end_time)
     return info
-
-
-def size_time(folder):
-    return {
-        f: [(folder / f).stat().st_size, (folder / f).stat().st_mtime_ns] for f in FILES
-    }
 
 
 def replay(folder, panel, year, name, profile, historical=True):
@@ -108,7 +102,7 @@ def replay(folder, panel, year, name, profile, historical=True):
     )
 
 
-def audit(run, repair, dest):
+def audit(run, repair, dest, fresh=False):
     info = setup(run)
     cfg = read(run / "run.json")
     rows = catalog(run, repair)
@@ -127,25 +121,36 @@ def audit(run, repair, dest):
         if sha(snapshot / name) != digest:
             raise ValueError(f"Frozen snapshot checksum changed: {name}")
     for year in sorted({r["year"] for r in rows}):
-        panel = read_slice(Path(info["snapshot"]) / "panel.parquet", year, one=True)
+        panel = None
         for row in (r for r in rows if r["year"] == year and r["path"]):
             folder = Path(row["path"])
             item = dict(path=str(folder), identity=size_time(folder), ok=False)
-            try:
-                item.update(
-                    replay(folder, panel, year, row["model"], cfg["profile"]), ok=True
-                )
-            except (
-                ValueError,
-                OSError,
-                TypeError,
-                KeyError,
-                EOFError,
-                AssertionError,
-                pickle.UnpicklingError,
-                AttributeError,
-            ) as e:
-                item["issue"] = str(e)[:350]
+            previous = items.get(f"{year}/{row['model']}", {})
+            if (
+                not fresh
+                and previous.get("ok")
+                and all(previous.get(k) == item[k] for k in ("path", "identity"))
+            ):
+                item = previous
+            else:
+                try:
+                    if panel is None:
+                        panel = read_slice(snapshot / "panel.parquet", year, one=True)
+                    item.update(
+                        replay(folder, panel, year, row["model"], cfg["profile"]),
+                        ok=True,
+                    )
+                except (
+                    ValueError,
+                    OSError,
+                    TypeError,
+                    KeyError,
+                    EOFError,
+                    AssertionError,
+                    pickle.UnpicklingError,
+                    AttributeError,
+                ) as e:
+                    item["issue"] = str(e)[:350]
             items[f"{year}/{row['model']}"] = item
             results.append(
                 {
@@ -170,8 +175,13 @@ if __name__ == "__main__":
     p.add_argument("run", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--repair", type=Path)
+    p.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Replay every available checkpoint, including cached passes",
+    )
     a = p.parse_args()
     a.output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(a.output / "audit.lock")):
-        if audit(a.run.resolve(), a.repair, a.output):
+        if audit(a.run.resolve(), a.repair, a.output, fresh=a.fresh):
             raise SystemExit("See quality.csv for failing model-years")

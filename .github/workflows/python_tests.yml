@@ -19,9 +19,7 @@ jobs:
           enable-cache: true
       - name: Install the locked environment
         run: uv sync --locked --python 3.12
-      - name: Test the offline research workflow
+      - name: Test both engines, the offline studies and their joint collection
         run: uv run --locked python -m doit
-      - name: Exercise both independent replications and their result collector
-        run: uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit jerry_tests team_study
       - name: Validate the reviewed portfolio snapshot
         run: uv run --locked python -m doit verify_cost_publication

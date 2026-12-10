@@ -414,7 +414,7 @@ def _nn_ensemble_text(output):
     )
 
 
-def write_report(output):
+def write_report(output, appendix=None):
     """Compile the single report using pipeline-produced tables and figures."""
     output = Path(output).resolve()
     manifest = json.loads((output / "run_summary.json").read_text())
@@ -600,25 +600,50 @@ def write_report(output):
             ]
     if unified:
         body += [r"\clearpage", r"\input{transaction_costs/extension_section.tex}"]
+    if appendix:
+        body.extend([r"\clearpage", appendix])
     body.append(r"\end{document}")
     report = output / "report.tex"
     report.write_text("\n\n".join(body) + "\n")
-    with (output / "latexmk.log").open("w") as log:
-        result = subprocess.run(
-            [
-                "latexmk",
-                "-pdf",
-                "-interaction=nonstopmode",
-                "-halt-on-error",
-                report.name,
-            ],
-            cwd=output,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=False,
+    latex_log = output / "latexmk.log"
+    latexmk = shutil.which("latexmk")
+    missing_format = False
+    if latexmk:
+        with latex_log.open("w") as log:
+            result = subprocess.run(
+                [
+                    latexmk,
+                    "-pdf",
+                    "-g",
+                    "-interaction=nonstopmode",
+                    "-halt-on-error",
+                    report.name,
+                ],
+                cwd=output,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        if result.returncode == 0 and (output / "report.pdf").is_file():
+            return
+        missing_format = "format file `pdflatex.fmt'" in latex_log.read_text(
+            errors="replace"
         )
-    if result.returncode or not (output / "report.pdf").is_file():
-        raise RuntimeError(f"LaTeX compilation failed. See {output / 'latexmk.log'}")
+    tectonic = shutil.which("tectonic")
+    if (not latexmk or missing_format) and tectonic:
+        with latex_log.open("a") as log:
+            result = subprocess.run(
+                [tectonic, "-X", "compile", "--keep-logs", report.name],
+                cwd=output,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        if result.returncode == 0 and (output / "report.pdf").is_file():
+            return
+    raise RuntimeError(
+        f"LaTeX compilation failed. Install a working TeX Live or Tectonic; see {latex_log}"
+    )
 
 
 def matching_summary(checks):
@@ -691,7 +716,8 @@ def _notebook(staging, manifest, period, *, unified=False):
                 "The file has one row per formation year and characteristic. "
                 "Sum observed and possible feature cells before taking their ratio."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
                 coverage = pd.read_csv(data_dir / 'coverage_yearly.csv')
                 assert not coverage.duplicated(['year', 'characteristic']).any()
                 assert coverage['observed'].between(0, coverage['stock_months']).all()
@@ -702,15 +728,18 @@ def _notebook(staging, manifest, period, *, unified=False):
                     coverage_counts['stock_months']
                 ).unstack('frequency')
                 coverage_pct.tail().round(1)
-                """)),
-            code(dedent("""\
+                """)
+            ),
+            code(
+                dedent("""\
                 fig, ax = plt.subplots(figsize=(8, 3))
                 coverage_pct.plot(ax=ax, grid=True)
                 ax.set(title='Coverage before imputation', xlabel='Formation year',
                        ylabel='Observed feature cells (%)', ylim=(0, 105))
                 fig.tight_layout()
                 show_figure(fig)
-                """)),
+                """)
+            ),
             markdown(
                 "## Compare out-of-sample forecasts\n\n"
                 "Models fit on earlier periods and are tested on later returns. "
@@ -720,7 +749,8 @@ def _notebook(staging, manifest, period, *, unified=False):
                 "model's squared error exceeds that of forecasting zero. "
                 "Large and small refer to the highest and lowest market caps at formation."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
                 scores = pd.read_csv(data_dir / 'table_01.csv')
                 pooled = scores.loc[scores['universe'].eq('all')].set_index('model')
                 scores_by_size = scores.pivot(
@@ -730,8 +760,10 @@ def _notebook(staging, manifest, period, *, unified=False):
                     scores_by_size['all'] - pooled.at['OLS-3', 'r2_oos_pct']
                 )
                 scores_by_size.round(3)
-                """)),
-            code(dedent("""\
+                """)
+            ),
+            code(
+                dedent("""\
                 fig, ax = plt.subplots(figsize=(8, 4))
                 forecast_gap = scores_by_size['All minus OLS-3 (pp)'].sort_values()
                 forecast_gap.plot.barh(ax=ax, color='#37649b')
@@ -743,7 +775,8 @@ def _notebook(staging, manifest, period, *, unified=False):
                 ax.grid(axis='x', alpha=0.3)
                 fig.tight_layout()
                 show_figure(fig)
-                """)),
+                """)
+            ),
             markdown(
                 "## Trace stock forecasts into portfolios\n\n"
                 "Table 5 aggregates stock forecasts using portfolio weights and "
@@ -755,7 +788,8 @@ def _notebook(staging, manifest, period, *, unified=False):
                 "Months with incomplete turnover coverage reduce the denominator "
                 "for the turnover estimate."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
                 portfolios = pd.read_csv(data_dir / 'table_05.csv')
                 references = ['S&P 500', 'SMB', 'HML', 'RMW', 'CMA', 'UMD']
                 portfolios.loc[
@@ -763,15 +797,18 @@ def _notebook(staging, manifest, period, *, unified=False):
                     ['portfolio', 'prior_mean_r2_pct', 'r2_oos_pct', 'months',
                      'reference_correlation'],
                 ].round(3)
-                """)),
-            code(dedent("""\
+                """)
+            ),
+            code(
+                dedent("""\
                 risk = pd.read_csv(data_dir / 'table_08.csv')
                 risk.loc[
                     risk['model'].isin(['OLS-3', 'RF', 'GBRT', 'NN3']) & risk['weighting'].eq('VW'),
                     ['model', 'mean_ret_pct', 'max_drawdown_pct', 'turnover_pct',
                      'full_turnover_pct', 'months', 'turnover_months'],
                 ].round(2)
-                """)),
+                """)
+            ),
             markdown(
                 "## Transaction-cost extension\n\n"
                 "Each long-short strategy incurs proportional fees against full two-way "
@@ -779,14 +816,16 @@ def _notebook(staging, manifest, period, *, unified=False):
                 "- c \\cdot \\text{FullTurnover}_t$). Below are the 10 bps value-weighted "
                 "results and break-even costs."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
                 costs = pd.read_csv(data_dir / 'table_costs.csv')
                 costs.loc[
                     costs['weighting'].eq('VW') & costs['cost_bps'].eq(10.0),
                     ['model', 'full_turnover_pct', 'gross_mean_pct', 'net_mean_pct',
                      'gross_sharpe', 'net_sharpe', 'break_even_bps', 'sharpe_rank'],
                 ].sort_values('sharpe_rank').round(2)
-                """)),
+                """)
+            ),
             markdown(
                 "## Read the validation checks\n\n"
                 "Each row compares an observed result with a reference using the "
@@ -795,7 +834,8 @@ def _notebook(staging, manifest, period, *, unified=False):
                 "original historical period. Read the model comparison together "
                 "with the profile and any failed or missing checks."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
                 validation = pd.read_csv(data_dir / 'validation.csv')
                 check_group = validation['check'].str.split(' / ', n=1).str[0]
                 check_group = check_group.where(
@@ -803,15 +843,18 @@ def _notebook(staging, manifest, period, *, unified=False):
                 )
                 check_summary = pd.crosstab(check_group.rename('Check group'), validation['status'])
                 check_summary
-                """)),
-            code(dedent("""\
+                """)
+            ),
+            code(
+                dedent("""\
                 unresolved = validation.loc[
                     validation['status'].ne('pass'),
                     ['check', 'observed', 'reference', 'tolerance', 'status'],
                 ]
                 print(f'{len(unresolved):,} checks outside tolerance or missing.')
                 unresolved.head(10)
-                """)),
+                """)
+            ),
             markdown(
                 "The complete lists are in `validation.csv` and the ChartBook catalog. "
                 "The catalog also links the model comparisons, predictor importance, "
@@ -861,7 +904,8 @@ def _cost_notebook(staging):
                 "The official results are generated by the shared transaction-cost "
                 "engine; this notebook illustrates the arithmetic and its implications."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
             import pandas as pd
             import numpy as np
             from pathlib import Path
@@ -875,7 +919,8 @@ def _cost_notebook(staging):
                 models=("model", "nunique"), months=("target_date", "nunique"),
                 rows=("model", "size"), observed_turnover=("traded_fraction", "count")
             )
-        """)),
+        """)
+            ),
             markdown(
                 "## A configurable proportional fee\n\n"
                 "Full turnover counts both purchases and sales relative to reference "
@@ -884,7 +929,8 @@ def _cost_notebook(staging):
                 "traded; change the parameter below to see how mean return changes. "
                 "An arbitrary fee is illustrative and does not overwrite the pipeline."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
             fee_bps = 25
             matched = monthly.loc[monthly["comparable"]].copy()
             matched["fee"] = fee_bps / 10_000 * matched.traded_fraction
@@ -894,20 +940,23 @@ def _cost_notebook(staging):
             ].mean()
             assert np.allclose(means.net, means.gross_return - fee_bps/10_000*means.traded_fraction)
             (100*means).loc[(slice(None), "VW", slice(None)), :].round(3)
-        """)),
+        """)
+            ),
             markdown(
                 "Check the result with the independently aggregated mean formula. "
                 "This is a numerical consistency check using identical dates, not "
                 "a competing analysis or a claim of exact replication."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
             reconciliation = pd.read_csv(data / "average_cost_reconciliation.csv")
             assert reconciliation.passed.all()
             reconciliation.groupby("period").agg(
                 checks=("passed", "count"),
                 maximum_abs_error_pp=("difference_pp", lambda a: a.abs().max()),
             )
-        """)),
+        """)
+            ),
             markdown(
                 "## Compare the fee scenarios and a simple benchmark\n\n"
                 "The official summary also measures Sharpe and both drawdown "
@@ -915,7 +964,8 @@ def _cost_notebook(staging):
                 "subtract OLS-3's net return under the same cost assumption. "
                 "It can be positive even when both strategies lose money."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
             summary = pd.read_csv(data / "cost_summary.csv")
             highest = summary.cost_bps.max()
             scores = summary.loc[summary.weighting.eq("VW") & summary.cost_bps.eq(highest),
@@ -929,7 +979,8 @@ def _cost_notebook(staging):
             fields = ["gross_premium","extra_turnover","net_premium","ci_lower","ci_upper"]
             shown[fields] *= 100
             shown.round(3)
-        """)),
+        """)
+            ),
             markdown(
                 "## Forecast ties and the limits of interpretation\n\n"
                 "Flat-signal months remain in the fixed portfolio strategy. A "
@@ -939,7 +990,8 @@ def _cost_notebook(staging):
                 "financing, borrow fees or implementation capacity. The PDF report "
                 "develops the original/update gross-return and cost-savings decomposition."
             ),
-            code(dedent("""\
+            code(
+                dedent("""\
             flags = pd.read_csv(data / "flat_signal_diagnostic.csv")
             display(flags.loc[flags.weighting.eq("VW")])
             change = pd.read_csv(data / "period_decomposition.csv")
@@ -949,7 +1001,8 @@ def _cost_notebook(staging):
                            cost_savings=lambda a:100*a.cost_savings,
                            net_change=lambda a:100*a.net_change
                        ).round(3)
-        """)),
+        """)
+            ),
         ]
     )
     NotebookClient(

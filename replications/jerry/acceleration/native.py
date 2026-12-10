@@ -8,6 +8,7 @@ import subprocess
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from statistics import median
 from time import perf_counter
 from unittest.mock import patch
 
@@ -57,13 +58,41 @@ def library(work):
 
 
 def spline(x, knots, baseline, lib):
-    if lib is None or x.dtype != np.float32 or knots.shape != (3, x.shape[1]):
+    if (
+        lib is None
+        or x.ndim != 2
+        or x.dtype != np.float32
+        or knots.dtype != np.float32
+        or knots.shape != (3, x.shape[1])
+    ):
         return baseline(x, knots)
     x = np.ascontiguousarray(x)
     knots = np.ascontiguousarray(knots, dtype="f4")
     out = np.empty((len(x), 4 * x.shape[1]), dtype="f4")
     lib.spline(ptr(x), ptr(knots), len(x), x.shape[1], ptr(out))
     return out
+
+
+def qualify_spline(x, baseline, lib):
+    """Include array conversion in alternating, equal-input training-fold timings."""
+    if lib is None or x.dtype != np.float32:
+        return False, {}
+    probe = x[:: max(1, len(x) // 1024)][:1024].copy(order="C")
+    knots = np.quantile(probe, [0.25, 0.50, 0.75], axis=0).astype("f4")
+    if not np.array_equal(baseline(probe, knots), spline(probe, knots, baseline, lib)):
+        return False, {"identical": False}
+    times = {"numpy": [], "cpp": []}
+    operations = {"numpy": baseline, "cpp": lambda a, k: spline(a, k, baseline, lib)}
+    for order in (("numpy", "cpp"), ("cpp", "numpy")) * 2:
+        for label in order:
+            start = perf_counter()
+            operations[label](probe, knots)
+            times[label].append(perf_counter() - start)
+    elapsed = {key: median(samples) for key, samples in times.items()}
+    return elapsed["cpp"] < elapsed["numpy"], {
+        "identical": True,
+        "median_seconds": elapsed,
+    }
 
 
 @contextmanager
@@ -112,7 +141,12 @@ def tree_backend(x, y, xv, seed, lib, budget, log):
         return models, perf_counter() - begin
 
     reference, rt = trial(False)
-    native, nt = trial(True)
+    try:
+        native, nt = trial(True)
+    except (ValueError, MemoryError, RuntimeError, OSError) as exc:
+        log(f"GBRT pilot selected sklearn: {exc}")
+        yield "sklearn"
+        return
     ok = all(
         np.allclose(a.predict(val), b.predict(val), rtol=1e-11, atol=1e-12)
         and all(
@@ -126,7 +160,13 @@ def tree_backend(x, y, xv, seed, lib, budget, log):
         f"GBRT training-fold pilot sklearn={rt:.3f}s cpp={nt:.3f}s identical_splits={ok}"
     )
     if ok and nt < rt:
-        with context(x):
+        try:
+            full = context(x)
+        except (ValueError, MemoryError, RuntimeError, OSError) as exc:
+            log(f"GBRT full presort unavailable, using sklearn: {exc}")
+            yield "sklearn"
+            return
+        with full:
             yield "cpp-presorted"
     else:
         yield "sklearn"
