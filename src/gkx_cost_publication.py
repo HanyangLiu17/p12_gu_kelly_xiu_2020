@@ -1,406 +1,160 @@
-"""Validate the two reviewed aggregate cost packages before report publication.
+"""Create and verify a compact aggregate pin for the transaction-cost research.
 
-Both analyses are derived from the same pinned v3 handoff. We intentionally
-keep the native-average estimate distinct from the matched-month analysis.
-No WRDS tables, individual-security identifiers, or training artifacts are
-part of the published extension. Source and generated files are not deleted.
+Only monthly long-short portfolio statistics, published exhibit references,
+source digests, and a completed handoff audit are included. The licensed raw
+files and all individual security identifiers remain outside the repository.
 """
 
 import argparse
-import hashlib
 import json
-import shutil
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-
-from gkx_average_costs import COST_GRID, MODEL_LABELS, comparison_table, estimate
-from gkx_cost_inputs import MODELS, WEIGHTINGS, PERIODS
-from gkx_monthly_costs import RESULT_FILES, summarize_costs
+from gkx_cost_inputs import (
+    BASELINE_AUDIT,
+    BASELINE_FILE,
+    BASELINE_MANIFEST,
+    _canonical_hash,
+    baseline_from_run,
+    load_cost_baseline,
+)
+from gkx_handoff_audit import audit
 
 ROOT = Path(__file__).resolve().parents[1]
-MONTHLY = ROOT / "extension/monthly_costs"
-AVERAGE = ROOT / "extension/average_costs/v3"
-AVERAGE_FILES = (
-    "average_cost_summary.csv",
-    "average_cost_scenarios.csv",
-    "average_cost_receipt.json",
-    "RESULTS.md",
-    "RESULTS.html",
-    "cost_sensitivity.png",
-)
-AUDIT_FILES = (
-    "handoff_audit.json",
-    "HANDOFF_AUDIT.md",
-    "FINDINGS.md",
-    "average_monthly_reconciliation.csv",
-)
+PUBLISHED_INPUT_DIR = "transaction_cost_inputs"
 
 
-def _require(condition, message):
-    if not bool(condition):
-        raise ValueError(message)
+def create_baseline(handoff, publication, destination, *, source_ref, audit_receipt):
+    """Create the public aggregate baseline from an already audited run.
 
-
-def _read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _read_csv(path):
-    d = pd.read_csv(path)
-    _require(not d.empty, f"Expected a populated aggregate CSV: {path}")
-    _require(
-        not set(d.columns.str.lower())
-        & {"permno", "permco", "gvkey", "cusip", "ncusip"},
-        f"Individual security data must not be published: {path}",
-    )
-    return d
-
-
-def _equivalent_table8_digest(path, expected):
-    # Git for Windows may materialize CRLF; the audit records the canonical
-    # handoff/Git blob hash. Accept just that newline conversion, not changes
-    # to any CSV cell or other whitespace.
-    raw = path.read_bytes()
-    lf = raw.replace(b"\r\n", b"\n")
-    return expected in {
-        hashlib.sha256(raw).hexdigest(),
-        hashlib.sha256(lf).hexdigest(),
-        hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest(),
+    Independently rerun the original strict output audit, check the prior receipt
+    against it, and retain source/archive/code digests. Audit against the
+    publication reference; only the selected monthly output columns are written.
+    The supplied receipt must not contain secrets, absolute paths, or raw inputs.
+    """
+    handoff, publication, destination = map(Path, (handoff, publication, destination))
+    audit_receipt = Path(audit_receipt)
+    audited = json.loads(audit_receipt.read_text(encoding="utf-8"))
+    fresh = audit(handoff, publication, publication_ref=source_ref)
+    # Git checkout CRLF changes only the published copy's byte digest. Other
+    # comparisons use the fully reconstructed values and handoff byte hashes.
+    for period, info in fresh["periods"].items():
+        info["published_table8_sha256"] = _canonical_hash(
+            publication / period / "table_08.csv"
+        )
+    normalized = json.loads(json.dumps(audited))
+    for period, info in normalized["periods"].items():
+        info["published_table8_sha256"] = _canonical_hash(
+            publication / period / "table_08.csv"
+        )
+    if any(normalized.get(k) != v for k, v in fresh.items()):
+        raise ValueError("Fresh handoff audit differs from the recorded source receipt")
+    properties = ("archive_sha256", "pinned_code_sha256", "source_reference")
+    if not all(k in audited for k in properties):
+        raise ValueError("Missing previously verified archive/code provenance")
+    receipt = {**fresh, **{k: audited[k] for k in properties}}
+    frame, metadata = baseline_from_run(handoff, source_ref=source_ref)
+    public = json.loads((publication / "run_summary.json").read_text(encoding="utf-8"))
+    for key in ("sample", "profile", "periods", "committed_end_return"):
+        if metadata[key] != public[key]:
+            raise ValueError(f"Baseline and publication manifest differ: {key}")
+    destination.mkdir(parents=True, exist_ok=True)
+    output_paths = {
+        name: destination / name
+        for name in (BASELINE_FILE, BASELINE_MANIFEST, BASELINE_AUDIT)
     }
+    # This intentionally cannot replace any existing source pin. Users choose
+    # a new output directory when reviewing a new historical run.
+    if any(path.exists() for path in output_paths.values()):
+        raise FileExistsError("Choose an unused destination for the aggregate pin")
+    with output_paths[BASELINE_FILE].open("x", encoding="utf-8", newline="") as sink:
+        frame.to_csv(sink, index=False, lineterminator="\n")
+    with output_paths[BASELINE_AUDIT].open("x", encoding="utf-8", newline="\n") as sink:
+        json.dump(receipt, sink, indent=2, allow_nan=False)
+        sink.write("\n")
+    # Select only the public manifest fields, source digests, and analysis metadata.
+    manifest = {
+        "schema_version": 1,
+        **{
+            key: public[key]
+            for key in ("sample", "profile", "periods", "committed_end_return")
+        },
+        "source_kind": "pinned_aggregate",
+        "source_ref": str(source_ref),
+        "fixture": False,
+        "models": metadata["models"],
+        "weightings": metadata["weightings"],
+        "turnover_units": "one-way",
+        "return_units": "decimal monthly excess-return fraction",
+        "trading_units": "total purchases plus sales per reference capital dollar",
+        "input_sha256": fresh["input_sha256"],
+        "snapshot_sha256_lf": {
+            name: _canonical_hash(output_paths[name])
+            for name in (BASELINE_FILE, BASELINE_AUDIT)
+        },
+        "publication_sha256_lf": {
+            str(Path(period, name).as_posix()): _canonical_hash(
+                publication / period / name
+            )
+            for period in metadata["periods"]
+            for name in (
+                "table_01.csv",
+                "table_07.csv",
+                "table_08.csv",
+                "table_costs.csv",
+                "validation.csv",
+            )
+        },
+    }
+    with output_paths[BASELINE_MANIFEST].open(
+        "x", encoding="utf-8", newline="\n"
+    ) as sink:
+        json.dump(manifest, sink, indent=2, allow_nan=False)
+        sink.write("\n")
+    verify_source(publication, destination)
+    return manifest
 
 
-def verify_packages(publication, monthly=MONTHLY, average=AVERAGE):
-    """Validate source identity, published values, cost math and selected ranks."""
-    publication, monthly, average = map(Path, (publication, monthly, average))
-    filenames = [
-        *((monthly, f) for f in (*RESULT_FILES, *AUDIT_FILES)),
-        *((average, f) for f in AVERAGE_FILES),
-    ]
-    for folder, name in filenames:
-        path = folder / name
-        _require(
-            path.is_file() and not path.is_symlink(),
-            f"Missing or nonregular reviewed result: {path}",
-        )
-        if path.suffix == ".csv":
-            _read_csv(path)
-        elif path.suffix == ".png":
-            _require(
-                path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"),
-                f"Invalid image: {path}",
-            )
-    published = _read_json(publication / "run_summary.json")
-    receipt = _read_json(monthly / "cost_run_summary.json")
-    audit = _read_json(monthly / "handoff_audit.json")
-    avg = _read_json(average / "average_cost_receipt.json")
-    _require(
-        published["sample"] == receipt["sample"] == "Historical sample",
-        "Cost package is not historical",
+def verify_source(publication, directory=None):
+    """Verify immutable aggregate files and validate monthly portfolio identities."""
+    publication = Path(publication)
+    directory = (
+        publication / PUBLISHED_INPUT_DIR if directory is None else Path(directory)
     )
-    _require(
-        published["profile"]
-        == receipt["profile"]
-        == avg["profile"]
-        == audit["profile"]
-        == "appendix",
-        "Mixed profiles",
-    )
-    _require(
-        receipt["result_status"] == "historical"
-        and not receipt["fixture"]
-        and audit["status"] == "passed",
-        "Unreviewed preview/fixture results",
-    )
-    _require(
-        receipt["source_ref"] == avg["source_ref"] == audit["publication_ref"],
-        "Different source references",
-    )
-    _require(
-        receipt["input_sha256"] == audit["input_sha256"], "Different handoff identities"
-    )
-    _require(
-        receipt["turnover_units"]
-        == avg["turnover_units"]
-        == audit["turnover_units"]
-        == "one-way",
-        "Wrong final turnover convention",
-    )
-    _require(
-        avg["explicit_full_turnover"]
-        and all(receipt["explicit_full_turnover"].values()),
-        "Missing full-turnover evidence",
-    )
-    _require(
-        receipt["common_months"] == {"original": 359, "update": 108},
-        "Unexpected matched-month counts",
-    )
-
-    fees = _read_csv(monthly / "cost_monthly.csv")
-    keys = ["period", "target_date", "model", "weighting", "cost_bps"]
-    _require(
-        len(fees) == 18720 and not fees.duplicated(keys).any(),
-        "Incomplete monthly scenario grid",
-    )
-    _require(
-        set(fees.model) == set(MODELS) and set(fees.weighting) == set(WEIGHTINGS),
-        "Wrong fixed model selection",
-    )
-    fees["target_date"] = pd.to_datetime(fees.target_date)
-    for period, (first, last) in PERIODS.items():
-        sample = fees[fees.period.eq(period)]
-        expected = pd.MultiIndex.from_product(
-            [
-                pd.period_range(first, last, freq="M").to_timestamp("M"),
-                MODELS,
-                WEIGHTINGS,
-                COST_GRID,
-            ],
-            names=keys[1:],
-        )
-        _require(
-            pd.MultiIndex.from_frame(sample[keys[1:]]).difference(expected).empty
-            and len(sample) == len(expected),
-            f"Incomplete {period} calendar",
-        )
-        info = published["periods"][period]
-        _require(
-            (info["first_return"], info["last_return"]) == (first, last),
-            f"Publication changed: {period}",
-        )
-        _require(
-            info["validation"] == audit["periods"][period]["replication_validation"],
-            f"Publication validation changed: {period}",
-        )
-        if "r2_oos_pct" in audit["periods"][period]:
-            _require(
-                info["r2_oos_pct"] == audit["periods"][period]["r2_oos_pct"],
-                f"Publication forecast scores changed: {period}",
-            )
-        canonical = audit["input_sha256"][f"{period}/table_08.csv"]
-        path = publication / period / "table_08.csv"
-        _require(
-            _equivalent_table8_digest(path, canonical),
-            f"Table 8 is from a different run: {period}",
-        )
-        _require(
-            _equivalent_table8_digest(path, avg["table8_sha256"][period])
-            or avg["table8_sha256"][period] == canonical,
-            f"Average cost Table 8 changed: {period}",
-        )
-    # Independently recover fees; missing initial trades remain missing.
-    traded = fees.full_turnover
-    _require(
-        np.allclose(fees.traded_fraction, traded, equal_nan=True, rtol=0, atol=1e-12)
-        and np.allclose(
-            2 * fees.reported_turnover, traded, equal_nan=True, rtol=0, atol=1e-12
-        ),
-        "Monthly full turnover is inconsistent",
-    )
-    _require(traded.dropna().ge(0).all(), "Negative trade volume")
-    computed = traded * fees.cost_bps / 10_000
-    computed = computed.where(fees.cost_bps.ne(0), 0.0)
-    _require(
-        np.allclose(fees.cost_drag, computed, equal_nan=True, rtol=0, atol=1e-12),
-        "Cost deduction mismatch",
-    )
-    _require(
-        np.allclose(
-            fees.net_return,
-            fees.gross_return - computed,
-            equal_nan=True,
-            rtol=0,
-            atol=1e-12,
-        ),
-        "Net return mismatch",
-    )
-    paired = fees.gross_return.notna() & traded.notna()
-    common = paired.groupby([fees.period, fees.target_date]).transform("all")
-    _require(common.eq(fees.comparable).all(), "Wrong common calendar")
-
-    # Recreate our four-model summary from the stored monthly aggregates.
-    regenerated, paths = summarize_costs(fees)
-    supplied = _read_csv(monthly / "cost_summary.csv")
-    for column in ("first_common_month", "last_common_month"):
-        supplied[column] = pd.to_datetime(supplied[column])
-    group = ["period", "weighting", "model", "cost_bps"]
-    pd.testing.assert_frame_equal(
-        regenerated.set_index(group).sort_index(),
-        supplied.set_index(group).sort_index(),
-        check_dtype=False,
-        rtol=1e-10,
-        atol=1e-10,
-    )
-    path_csv = _read_csv(monthly / "cost_paths.csv")
-    path_csv["target_date"] = pd.to_datetime(path_csv.target_date)
-    pd.testing.assert_frame_equal(
-        paths.set_index(keys).sort_index(),
-        path_csv.set_index(keys).sort_index(),
-        check_dtype=False,
-        rtol=1e-10,
-        atol=1e-10,
-    )
-    _require(
-        supplied.path_status.eq("complete_common_window").all(),
-        "Unexpected path gap in v3",
-    )
-    ave_expected = pd.concat(
-        [
-            estimate(pd.read_csv(publication / p / "table_08.csv"), "one-way").assign(
-                period=p
-            )
-            for p in PERIODS
-        ],
-        ignore_index=True,
-    )
-    ave_actual = _read_csv(average / "average_cost_scenarios.csv")
-    pd.testing.assert_frame_equal(
-        ave_expected.set_index(group).sort_index(),
-        ave_actual.set_index(group).sort_index(),
-        check_dtype=False,
-        rtol=1e-10,
-        atol=1e-10,
-    )
-    pd.testing.assert_frame_equal(
-        comparison_table(ave_expected),
-        _read_csv(average / "average_cost_summary.csv"),
-        check_dtype=False,
-        rtol=1e-10,
-        atol=1e-10,
-    )
-    # For the four preselected methods, check that the only difference between
-    # the native-average and matched-month mean estimators is the calendar.
-    inverse_labels = {v: k for k, v in MODEL_LABELS.items()}
-    avg4 = ave_actual.assign(model=ave_actual.model.replace(inverse_labels))
-    avg4 = avg4[avg4.model.isin(MODELS)]
-    cross = supplied.merge(
-        avg4, on=group, suffixes=("", "_aggregate"), validate="one_to_one"
-    )
-    cross["matched_gross_pct"] = 100 * cross.mean_gross
-    cross["matched_net_pct"] = 100 * cross.mean_net
-    cross["full_turnover_pct"] = 100 * cross.mean_traded_fraction
-    cross["monthly_minus_aggregate_pp"] = cross.matched_net_pct - cross.est_mean_net_pct
-    cross["gross_calendar_difference_pp"] = (
-        cross.matched_gross_pct - cross.mean_gross_pct
-    )
-    _require(
-        np.allclose(cross.full_turnover_pct, cross.total_traded_pct, rtol=0, atol=1e-8),
-        "Different traded capital in the two cost modules",
-    )
-    _require(
-        np.allclose(
-            cross.monthly_minus_aggregate_pp,
-            cross.gross_calendar_difference_pp,
-            rtol=0,
-            atol=1e-8,
-        ),
-        "Unexpected difference between monthly and average costs",
-    )
-    _require(
-        cross.loc[cross.period.eq("update"), "monthly_minus_aggregate_pp"]
-        .abs()
-        .le(1e-8)
-        .all(),
-        "Update average and monthly results disagree",
-    )
-    cross_file = _read_csv(monthly / "average_monthly_reconciliation.csv")
-    pd.testing.assert_frame_equal(
-        cross[list(cross_file.columns)].set_index(group).sort_index(),
-        cross_file.set_index(group).sort_index(),
-        check_dtype=False,
-        rtol=1e-10,
-        atol=1e-10,
-    )
-    for period in PERIODS:
-        full = _read_csv(publication / period / "table_costs.csv")
-        matched = supplied[supplied.period.eq(period)].merge(
-            full, on=group[1:], validate="one_to_one"
-        )
-        for left, right, scale in (
-            ("mean_gross", "gross_mean_pct", 100),
-            ("mean_net", "net_mean_pct", 100),
-            ("mean_traded_fraction", "full_turnover_pct", 100),
-            ("net_sharpe_x", "net_sharpe_y", 1),
-            ("gross_sharpe_x", "gross_sharpe_y", 1),
-            ("max_drawdown", "max_drawdown_pct", 100),
-            ("cumulative_net", "cumulative_net_return", 1),
-            ("common_months", "months", 1),
-        ):
-            _require(
-                np.allclose(
-                    matched[left] * scale, matched[right], rtol=1e-10, atol=1e-10
-                ),
-                f"Published all-model costs disagree: {period}/{left}",
-            )
+    frame, metadata = load_cost_baseline(directory, publication=publication)
     return {
+        "source_ref": metadata["source_ref"],
         "status": "passed",
-        "source_ref": receipt["source_ref"],
-        "monthly_rows": len(fees),
-        "monthly_groups": len(supplied),
-        "average_groups": len(ave_actual),
+        "rows": len(frame),
+        "observed_turnover_rows": int(frame.full_turnover.count()),
+        "common_months": frame.loc[frame.comparable]
+        .groupby("period")
+        .target_date.nunique()
+        .to_dict(),
     }
-
-
-def stage_review(publication, destination, monthly=MONTHLY, average=AVERAGE):
-    """Copy only the validated public artifacts into a new report subdirectory."""
-    publication, destination, monthly, average = map(
-        Path, (publication, destination, monthly, average)
-    )
-    if destination.exists():
-        raise FileExistsError(f"Choose a new cost-review destination: {destination}")
-    result = verify_packages(publication, monthly, average)
-    for label, folder, files in (
-        ("monthly", monthly, (*RESULT_FILES, *AUDIT_FILES, "README.md")),
-        ("average_costs/v3", average, AVERAGE_FILES),
-    ):
-        target = destination / label
-        target.mkdir(parents=True)
-        for name in files:
-            shutil.copyfile(folder / name, target / name)
-    # Preserve the small archived v1 result so existing explanatory links in
-    # the v3 README remain navigable. It is not used in any calculation.
-    legacy = average.parent
-    if (legacy / "RESULTS.md").is_file():
-        for name in (
-            "RESULTS.md",
-            "average_cost_summary.csv",
-            "average_cost_scenarios.csv",
-            "cost_sensitivity.png",
-        ):
-            shutil.copyfile(legacy / name, destination / "average_costs" / name)
-    (destination / "index.html").write_text(
-        '<!doctype html><html lang="en"><meta charset="utf-8">'
-        "<title>GKX v3 trading cost review</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:850px;margin:48px auto;padding:0 20px;color:#203040}a{color:#24577a}</style>"
-        "<h1>Final v3 trading cost extension</h1>"
-        "<p>Independent checks on the final historical appendix run. "
-        "The aggregate estimate uses the native Table 8 month counts; "
-        "the four-model monthly analysis uses 359 and 108 common months.</p>"
-        '<ul><li><a href="average_costs/v3/RESULTS.html">Sally: average-cost estimates across 12 models</a></li>'
-        '<li><a href="monthly/RESULTS.html">Henry: four-model monthly risk and cost analysis</a></li>'
-        '<li><a href="monthly/handoff_audit.json">Aggregate input audit and limitations</a></li>'
-        '<li><a href="monthly/average_monthly_reconciliation.csv">Average versus monthly reconciliation</a></li>'
-        '</ul><p><a href="../index.html">Back to the project</a></p></html>',
-        encoding="utf-8",
-    )
-    return result
 
 
 def main():
+    """Verify the public pin or build another reviewed aggregate input directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publication", type=Path, default=ROOT / "publication/p12")
-    parser.add_argument(
-        "--stage-to",
-        type=Path,
-        help="New reviewed-package folder for the report and site",
-    )
+    parser.add_argument("--handoff", type=Path)
+    parser.add_argument("--source-ref")
+    parser.add_argument("--audit-receipt", type=Path)
+    parser.add_argument("--destination", type=Path)
     args = parser.parse_args()
-    report = (
-        stage_review(args.publication, args.stage_to)
-        if args.stage_to
-        else verify_packages(args.publication)
-    )
-    print(json.dumps(report, indent=2))
+    if args.handoff:
+        if not all((args.source_ref, args.audit_receipt, args.destination)):
+            parser.error(
+                "--handoff requires --source-ref, --audit-receipt and --destination"
+            )
+        create_baseline(
+            args.handoff,
+            args.publication,
+            args.destination,
+            source_ref=args.source_ref,
+            audit_receipt=args.audit_receipt,
+        )
+    print(json.dumps(verify_source(args.publication, args.destination), indent=2))
 
 
 if __name__ == "__main__":

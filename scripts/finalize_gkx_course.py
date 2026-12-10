@@ -21,7 +21,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from gkx_diagnostics import verify_replication  # noqa: E402
 from gkx_models import MODEL_NAMES  # noqa: E402
-from gkx_report import DATAFRAMES, FIGURES, TOUR_INPUTS, write_site  # noqa: E402
+from gkx_report import (
+    COST_TOUR_INPUTS,
+    DATAFRAMES,
+    FIGURES,
+    TOUR_INPUTS,
+    write_site,
+)  # noqa: E402
 from gkx_site_publication import stage  # noqa: E402
 
 PERIODS = {"original": ("1987-01", "2016-12"), "update": ("2017-01", "2025-12")}
@@ -112,13 +118,15 @@ def _validate_site(site, source, manifest):
         or pdf != _required(site / "report.pdf").read_bytes()
     ):
         raise ValueError(f"Missing or mismatched PDF report in {site}")
+    unified = (source / "transaction_costs" / "extension_section.tex").is_file()
+    inputs = tuple(n for n in TOUR_INPUTS if not unified or n != "table_costs.csv")
     for period in manifest["periods"]:
         _required(site / period / "index.html")
         _required(site / period / "cb" / "charts.html")
         archive = _required(site / period / "data_tour.zip")
         with ZipFile(archive) as bundle:
             if (
-                sorted(bundle.namelist()) != sorted(["data_tour.ipynb", *TOUR_INPUTS])
+                sorted(bundle.namelist()) != sorted(["data_tour.ipynb", *inputs])
                 or bundle.testzip() is not None
             ):
                 raise ValueError(f"Damaged or unexpected notebook archive at {archive}")
@@ -139,9 +147,24 @@ def _validate_site(site, source, manifest):
                 raise ValueError(
                     f"Expected at least 2 rendered inline plots in {archive}, found {image_outputs}"
                 )
-            for name in TOUR_INPUTS:
+            for name in inputs:
                 if bundle.read(name) != (source / period / name).read_bytes():
                     raise ValueError(f"Stale {name} in {archive}")
+    if unified:
+        _required(site / "transaction_costs" / "index.html")
+        with ZipFile(_required(site / "transaction_costs" / "cost_tour.zip")) as bundle:
+            if (
+                sorted(bundle.namelist())
+                != sorted(["cost_tour.ipynb", *COST_TOUR_INPUTS])
+                or bundle.testzip() is not None
+            ):
+                raise ValueError("Damaged extension notebook archive")
+            for name in COST_TOUR_INPUTS:
+                if (
+                    bundle.read(name)
+                    != (source / "transaction_costs" / name).read_bytes()
+                ):
+                    raise ValueError(f"Stale extension input {name}")
 
 
 def _validate_run(source, periods):
@@ -179,6 +202,10 @@ def _install(outputs):
 
 def finalize(original, updated, publication, docs, *, allow_unaccepted=False):
     """Validate completed results and refresh the two built directories."""
+    if (publication / "transaction_cost_inputs" / "manifest.json").is_file():
+        raise ValueError(
+            "The reviewed publication pin is immutable; choose new staging destinations"
+        )
     original_scores, original_passed = _validate_run(original, ("original",))[
         "original"
     ]
@@ -230,6 +257,16 @@ def finalize(original, updated, publication, docs, *, allow_unaccepted=False):
         staged_publication, staged_docs = staged_paths
         profile = json.loads((updated / "run_summary.json").read_text())["profile"]
         stage(updated, staged_publication, profile=profile)
+        # Derived outputs support staged review; a replacement public snapshot
+        # still requires independent handoff pinning.
+        ext = updated / "transaction_costs"
+        if (ext / "extension_section.tex").is_file():
+            from gkx_transaction_costs import OUTPUT_FILES
+
+            dest = staged_publication / "transaction_costs"
+            dest.mkdir()
+            for name in OUTPUT_FILES:
+                shutil.copyfile(ext / name, dest / name)
         # Rebuild the public catalog from the sanitized aggregate package.
         staged_pdf = staged_publication / "report.pdf"
         shutil.copyfile(updated / "report.pdf", staged_pdf)
@@ -252,9 +289,7 @@ def main():
     parser.add_argument(
         "--publication", type=Path, default=ROOT / "publication" / "p12"
     )
-    parser.add_argument(
-        "--docs", type=Path, default=ROOT / "docs"
-    )
+    parser.add_argument("--docs", type=Path, default=ROOT / "docs")
     parser.add_argument(
         "--allow-unaccepted",
         action="store_true",

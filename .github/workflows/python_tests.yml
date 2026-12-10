@@ -21,5 +21,5 @@ jobs:
         run: uv sync --locked --python 3.12
       - name: Test the offline research workflow
         run: uv run --locked python -m doit
-      - name: Verify v3 aggregate cost packages
+      - name: Validate the reviewed portfolio snapshot
         run: uv run --locked python -m doit verify_cost_publication

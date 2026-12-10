@@ -1,6 +1,5 @@
 """Generate a tiny, explicitly synthetic nine-file handoff for offline testing."""
 
-import argparse
 import json
 from pathlib import Path
 from statistics import mean
@@ -8,7 +7,6 @@ from statistics import mean
 import pandas as pd
 
 from gkx_cost_inputs import MODELS, SYNTHETIC_SAMPLE, TURNOVER_MULTIPLIER, WEIGHTINGS
-from gkx_monthly_costs import run
 
 FIXTURE_GROSS = {
     "OLS-3": (0.012, -0.040, 0.035, 0.005, 0.024, 0.018),
@@ -121,22 +119,3 @@ def write_handoff(directory, turnover_units="one-way"):
             pd.DataFrame(records).to_csv(folder / f"{name}.csv", index=False)
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest_path
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
-    write_handoff(args.out / "handoff")
-    run(
-        args.out / "handoff",
-        args.out / "results",
-        turnover_units="one-way",
-        source_ref="synthetic-fixture",
-        fixture=True,
-    )
-    print(f"SYNTHETIC_DEMO_COMPLETED: {args.out.resolve() / 'results/RESULTS.html'}")
-
-
-if __name__ == "__main__":
-    main()

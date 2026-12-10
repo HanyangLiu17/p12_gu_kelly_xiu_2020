@@ -34,92 +34,65 @@ out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods
 
 ## Extension: Transaction costs and the economic value of machine learning
 
-**Status: implemented and staged in `publication/p12/` (`table_costs.csv`, `figure_costs.png`, and report/ChartBook sections for both 1987–2016 and 2017–2025).**
+Our agreed extension evaluates whether the gross investment performance of
+machine-learning forecasts survives their trading requirements. For a
+quantitative researcher choosing among signals, the tool separates absolute
+profitability from incremental economic value relative to a low-dimensional
+OLS-3 benchmark. It is a fixed-strategy stress test, not a cost-aware model fit.
 
-The initial [average trading cost estimates](extension/average_costs/RESULTS.md)
-used the earlier v1 Table 8 aggregates. The v1 results are preserved for comparison.
-See the final [v3 refresh of Sally's estimates](extension/average_costs/v3/RESULTS.md).
-The [four-model monthly analysis](extension/monthly_costs/RESULTS.md) now uses
-the verified v3 `appendix` handoff underlying PR #5. It complements the
-all-model `table_costs.csv` by showing matched-month turnover, gross versus net
-performance, cumulative paths, both drawdown conventions, and the implications
-of flat-signal months for OLS-3+H, ENet+H, NN3 and NN4. See the
-[input audit](extension/monthly_costs/HANDOFF_AUDIT.md) and
-[reproduction instructions](extension/monthly_costs/README.md).
-No new model training or WRDS access is needed to repeat the cost calculation.
-For the substantive interpretation, see [the four-model findings](extension/monthly_costs/FINDINGS.md).
-The all-model publication tables remain unchanged. To regenerate the v3 mean
-estimates and verify both committed aggregate cost packages from a clean clone,
-run `uv run --locked python -m doit average_costs_v3 verify_cost_publication`.
+### Research design and deliverables
 
-### Research question
+1. Compare all twelve models in the paper's forecast-sorted H-L portfolio
+   exhibits (the unrestricted OLS is not a portfolio model in these exhibits).
+   Examine the association of full turnover and gross returns across families,
+   and within neural-network depths. The associations are descriptive, not causal.
+2. Apply an explicit proportional fee per dollar bought or sold to each month's
+   portfolio return. The default grid is 0, 5, 10, 25 and 50 bps. One-way
+   reported turnover is half full turnover; use the verified `full_turnover`
+   column directly. Each strategy has one dollar long and one short per dollar
+   of reference capital. Compare models on the common observed calendar.
+3. Compute net means, annualized Sharpe, both ordinary and log drawdown,
+   illustrative wealth, absolute break-even fees and portfolio rankings.
+4. Compare net return with same-fee OLS-3. Decompose the premium into gross
+   advantage and extra trading-cost drag, and classify relative cost crossings
+   (a relative crossing does not establish absolute profitability). Paired
+   monthly HAC intervals with three lags are descriptive uncertainty, not
+   multiplicity-adjusted selection tests. Decompose original-to-update mean
+   performance changes into gross changes and cost savings.
+5. Compare both VW and EW portfolios and flag months with no cross-sectional
+   prediction variation. Retain the delivered deterministic tie-breaking rule;
+   neither returns in those months nor low turnover establish forecast skill.
+   Security-specific spreads, borrowing, financing, market impact, portfolio
+   redesign and capacity are not modeled.
 
-Do more complex machine-learning strategies require more trading, how is
-turnover associated with gross returns, and how much of the reported investment
-performance survives a simplified transaction-cost adjustment? The goal is to
-assess the practical economic value of machine-learning asset pricing.
+### One research workflow
 
-### Step 1: Model complexity, turnover, and gross performance
+The mean-cost and monthly approaches use one underlying analysis, with the
+mean-cost formula retained as an independently checked identity. Sally Cheng's
+aggregate method and Henry Liu's monthly diagnostics are integrated into the
+same results. Original contributions remain in Git history.
 
-Start from the replicated prediction-sorted portfolios in Tables 7 and 8.
-Compare model families and, where meaningful, within-family complexity such as
-neural-network depth. Document the complexity measures rather than assuming
-that all models have a single, unambiguous complexity ranking.
+| Component | Purpose |
+| --- | --- |
+| `publication/p12/transaction_cost_inputs/` | Reviewed monthly portfolio-level input, source hashes and full handoff audit |
+| `src/gkx_cost_inputs.py`, `src/gkx_handoff_audit.py` | Input validation, calendars, coverage, Table 8 reconciliation and provenance |
+| `src/gkx_costs.py` | Unified numerical engine for all models; costs, paths, model-family comparisons, benchmark premiums and period changes |
+| `src/gkx_average_costs.py` | Independent arithmetic-average identity used as validation, not a second report |
+| `src/gkx_transaction_costs.py`, `src/gkx_cost_report.py` | Task entry point and generated findings, exhibits and LaTeX chapter |
+| `extension/transaction_costs/README.md` | Method, input schema, output definitions and reproduction instructions |
 
-Using common evaluation periods, stock universes, and weighting conventions:
+Read the [research findings and exhibits](extension/transaction_costs/FINDINGS.md)
+for the economic results under the default fee grid. A reader can change the fee grid without WRDS credentials or annual model
+fitting. The original aggregate input remains immutable. Model performance
+under projected or untested fees should not be confused with realized costs.
+The update of the original paper is a separate deliverable.
 
-- Compare average monthly turnover, gross returns, and annualized Sharpe ratios.
-- Use comparison tables and scatter plots to examine whether more complex
-  strategies have higher turnover and whether turnover is associated with
-  gross performance.
-- Treat these relationships as descriptive evidence; do not assume that
-  complexity causes higher turnover or that higher turnover causes higher returns.
-
-### Step 2: Add simplified transaction costs to the original backtests
-
-Keep the baseline forecasts and portfolio-construction rules fixed. Deduct
-proportional costs from each strategy's monthly return:
-
-```text
-net_return[model, t] = gross_return[model, t] - cost_rate * traded_fraction[model, t]
-```
-
-Here, `cost_rate` is the assumed cost per dollar traded, and
-`traded_fraction` is total purchases plus sales divided by a consistently
-defined portfolio capital base. Calculate trades relative to holdings after
-return-induced weight drift, account for both long and short positions, and
-document the capital/exposure normalization. Reconcile with the paper's
-turnover definition and explicitly document any one-way/two-way conversion.
-
-Evaluate a pre-specified cost grid, provisionally 0, 5, 10, 25, and 50 basis
-points per dollar traded (1 basis point = 0.0001). Final scenarios will be
-agreed at consultation. Report results separately for the original and updated
-samples and for the weighting schemes included in the replication.
-
-Compare gross and net average returns, annualized Sharpe ratios, maximum
-drawdowns, cumulative performance, and model rankings. Estimate break-even
-trading costs where meaningful. This is a transparent cost-sensitivity exercise;
-the simplified model does not separately estimate stock-specific spreads,
-market impact, or short-borrowing costs.
-
-### Deliverables, users, and validation
-
-Provide a configurable cost-analysis module and ChartBook comparison pages
-with (i) complexity/turnover/performance exhibits, (ii) gross-versus-net
-performance tables and curves, and (iii) cost-sensitivity and break-even
-results. Researchers with the required data access should be able to rerun
-these comparisons under alternative cost assumptions.
-
-Validate that zero cost recovers baseline returns, charged costs are
-nonnegative, basis-point conversions and turnover units agree, and increasing
-the cost rate cannot increase a month's net return for fixed trades. Fix the
-scenarios and validation tolerances before inspecting results.
-
-Success means a reproducible assessment of how trading costs change the
-strategies' profitability and relative performance, regardless of whether the
-machine-learning advantage survives. Record the instructor-agreed scope,
-acceptance criteria, computing reductions, and consultation date here afterward.
-The sample update and this extension remain separate deliverables.
+Validation checks complete prediction counts and observed portfolio-weight
+coverage, source hashes, nonnegative full turnover, zero-fee return recovery,
+monotone mean net returns with fees, the arithmetic mean-cost identity and
+agreement with the published replication under the shared scenarios. No missing
+return or turnover is silently filled with zero. Summary results, chart sources
+and a portable executed data tour are registered on the project site.
 
 ## Data and validation
 
@@ -146,14 +119,29 @@ Install uv and Python 3.12. PDF and site builds require LaTeX with
 
 ```bash
 uv sync --locked --python 3.12
-uv run --locked python -m doit
-uv run --locked python -m doit pdf site
+uv run --locked python -m doit transaction_costs verify_cost_publication
+uv run --locked python -m doit review_report review_site
 ```
 
-The default run uses generated stock and macro observations to exercise all
-13 model families and produce the requested exhibits under
-`_output/gkx-fixture`. Open `docs/index.html` for the local ChartBook catalog.
-The report and site label generated data throughout.
+The commands above regenerate the **real historical extension** from the
+reviewed, portfolio-level aggregate snapshot, and build the full reviewed PDF
+and local ChartBook. They require no licensed raw data or model retraining.
+Outputs are `_output/transaction_costs`, `_output/gkx-reviewed/report.pdf`,
+and `_output/reviewed-site/index.html`. See the same report's full data tour
+for sources and limitations. This is a reproducible analysis of the saved
+portfolio outputs, not an independent refit of the 507 historical models.
+
+To change the research assumptions (fees in bps; include zero):
+
+```bash
+uv run --locked python -m doit transaction_costs cost_bps=0,10,30,60 cost_output=_output/cost_alternative
+```
+
+The default offline command `uv run --locked python -m doit` runs tests,
+a labeled synthetic end-to-end study and the reviewed historical extension.
+Use `uv run --locked python -m doit pdf site` for a wholly synthetic report
+and notebook under `_output/gkx-fixture` and `docs/`. Synthetic outputs are
+not evidence about real investments.
 
 ### Historical inputs
 
@@ -189,10 +177,10 @@ the same annual refits and rolling validation design. The first update
 forecast uses the December 2016 formation values.
 
 ```bash
-uv run --locked python -m doit mode=historical pdf site profile=course jobs=4
+uv run --locked python -m doit mode=historical pdf site profile=appendix jobs=4
 ```
 
-The `pdf` and `site` tasks run preparation and training as dependencies. Use
+The `pdf` and `site` tasks run preparation, training, exhibit assembly and the same `study_costs` extension as dependencies. Fee changes rerun the downstream cost task without refitting unchanged models. Use
 `prepared=PATH` to reuse a prepared panel, or `snapshot=PATH` to use a WRDS
 export stored elsewhere. For a separate original-only run, use the December
 2016 snapshot under `_data/gkx-historical` and select the cutoff explicitly.
@@ -358,21 +346,22 @@ a teammate's PR. Everyone should understand the full pipeline.
 The graded version is `main` as it stands 24 hours before the final meeting.
 The final project must run from a clean clone following this README alone.
 
-The `Publish historical ChartBook` workflow can be dispatched from GitHub
+The `Publish historical ChartBook` workflow for the reviewed appendix snapshot can be dispatched from GitHub
 Actions after Pages is configured to use Actions and the team has reviewed
 the publication inputs. To stage those inputs from a complete two-period
-historical `appendix` (or `course`) run, use the aggregate export command below and review
+historical `appendix` run, stage in a new directory first; use the aggregate export command below and review
 the generated files before committing the publication package.
 
 ```bash
 uv run --offline --locked python src/gkx_site_publication.py \
-  _output/gkx-update-appendix-v3 publication/p12 --profile appendix
+  _output/gkx-update-appendix-v3 _output/review-candidate --profile appendix
 ```
 
-The workflow builds the report and ChartBook from the staged summary, tables
-and figures. To publish a clearly labeled diagnostic preview, stage the
-diagnostic output with `--profile diagnostic` and select `diagnostic` at
-dispatch. Locally generated `docs/` also contains the diagnostic preview.
+The workflow rebuilds the unified costs, report, and ChartBook catalogs
+from the reviewed aggregate input. A replacement historical snapshot needs a
+fresh reviewed aggregate pin in `transaction_cost_inputs/` and source audit;
+failing to match the committed `END_DATE` or source hashes stops the rebuild.
+Do not publish newly generated data or modify the site before review.
 
 ## Template provenance
 

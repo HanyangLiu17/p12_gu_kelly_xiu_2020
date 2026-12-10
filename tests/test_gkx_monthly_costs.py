@@ -8,7 +8,9 @@ from pandas.testing import assert_series_equal
 
 from gkx_cost_fixture import write_handoff
 from gkx_cost_inputs import HANDOFF_FILES, MODELS, PERIODS, WEIGHTINGS, load_handoff
-from gkx_monthly_costs import apply_costs, run, summarize_costs
+from gkx_costs import apply_costs, summarize_costs
+from gkx_transaction_costs import run
+from pathlib import Path
 
 
 def _load(directory, units="one-way"):
@@ -292,57 +294,53 @@ def test_v3_reject_invalid_flat_signal(tmp_path):
         _load(tmp_path)
 
 
-def test_provider_preview_is_explicit_and_not_overwritten(tmp_path):
+def test_preview_cannot_become_a_final_baseline(tmp_path):
+    from gkx_cost_inputs import baseline_from_run
+
     source = tmp_path / "handoff"
     write_handoff(source)
     (source / "README_PREVIEW_NOTICE.txt").write_text("Preview only", encoding="utf-8")
-    with pytest.raises(ValueError, match="marked this handoff as a preview"):
-        run(source, tmp_path / "results", turnover_units="one-way", source_ref="test")
-    with pytest.raises(
-        ValueError, match="either synthetic fixture or historical preview"
-    ):
-        run(
-            source,
-            tmp_path / "results",
-            turnover_units="one-way",
-            source_ref="test",
-            fixture=True,
-            preview=True,
-        )
-    out = tmp_path / "existing-results"
-    out.mkdir()
-    receipt = out / "cost_run_summary.json"
-    previous = {"fixture": False, "result_status": "historical"}
-    receipt.write_text(json.dumps(previous), encoding="utf-8")
-    with pytest.raises(ValueError, match="separate directories"):
-        run(source, out, turnover_units="one-way", source_ref="test", preview=True)
-    assert json.loads(receipt.read_text(encoding="utf-8")) == previous
+    with pytest.raises(ValueError, match="preview handoff"):
+        baseline_from_run(source, source_ref="preview", fixture=True)
 
 
 def test_complete_offline_report_preserves_inputs(tmp_path):
-    handoff, out = tmp_path / "handoff", tmp_path / "results"
-    write_handoff(handoff)
-    before = {rel: (handoff / rel).read_bytes() for rel in HANDOFF_FILES}
-    metadata = run(
-        handoff,
-        out,
-        turnover_units="one-way",
-        source_ref="synthetic-test",
-        fixture=True,
-    )
-    assert metadata["common_months"] == {"original": 5, "update": 6}
-    assert metadata["table8_checks_passed"] == metadata["table8_checks_total"] == 64
-    assert set(metadata["input_sha256"]) == set(HANDOFF_FILES)
-    for rel, content in before.items():
-        assert (handoff / rel).read_bytes() == content
-    summary = pd.read_csv(out / "cost_summary.csv")
-    expected_groups = len(PERIODS) * len(MODELS) * len(WEIGHTINGS) * 5
-    assert len(summary) == expected_groups
-    assert len(pd.read_csv(out / "cost_monthly.csv")) == expected_groups * 6
-    assert "SYNTHETIC DEMONSTRATION ONLY" in (out / "RESULTS.html").read_text(
-        encoding="utf-8"
-    )
-    for name in ["net_sharpe_sensitivity", "cumulative_wealth", "turnover_performance"]:
+    publication = Path(__file__).resolve().parents[1] / "publication/p12"
+    pin = publication / "transaction_cost_inputs"
+    before = {f.name: f.read_bytes() for f in pin.iterdir() if f.is_file()}
+    out = tmp_path / "unified"
+    tables, metadata = run(out, publication=publication)
+    assert metadata["common_months"] == {"original": 359, "update": 108}
+    assert metadata["count_aggregate_mean_checks"] == 240
+    assert metadata["count_published_cost_field_checks"] == 1920
+    assert len(tables["cost_summary"]) == 240
+    assert len(tables["cost_monthly"]) == 56160
+    review = publication.parents[1] / "extension/transaction_costs"
+    for name in (
+        "cost_summary",
+        "benchmark_comparison",
+        "period_decomposition",
+        "average_cost_reconciliation",
+        "turnover_performance",
+        "flat_signal_diagnostic",
+    ):
+        expected = pd.read_csv(review / f"{name}.csv")
+        observed = pd.read_csv(out / f"{name}.csv")
+        pd.testing.assert_frame_equal(
+            observed, expected, check_dtype=False, rtol=1e-9, atol=1e-8
+        )
+    for name, content in before.items():
+        assert (pin / name).read_bytes() == content
+    assert (out / "extension_section.tex").is_file()
+    assert (out / "FINDINGS.md").is_file()
+    for name in [
+        "net_sharpe_sensitivity",
+        "cumulative_wealth",
+        "turnover_performance",
+        "relative_economic_value",
+        "period_decomposition",
+        "flat_signal_performance",
+    ]:
         assert (out / f"{name}.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 

@@ -168,3 +168,50 @@ def test_final_audit_rejects_inconsistent_spread(final_bundle):
     data.to_csv(path, index=False)
     with pytest.raises(ValueError, match="H-L excess_return"):
         audit_module.audit(handoff, publication, publication_ref="fixture-only")
+
+
+def test_unified_baseline_uses_generated_calendar_not_pinned_dates(final_bundle):
+    from gkx_cost_inputs import baseline_from_run
+
+    handoff, _ = final_bundle
+    frame, meta = baseline_from_run(handoff, source_ref="fixture-source-test")
+    assert meta["source_kind"] == "generated_run"
+    assert meta["periods"]["original"]["first_return"] == "2016-10"
+    assert frame.model.nunique() == 12
+    assert len(frame) == 6 * 12 * 2
+    assert frame.loc[frame.comparable].groupby(
+        "period"
+    ).target_date.nunique().to_dict() == {
+        "original": 2,
+        "update": 3,
+    }
+    # Rebuild with an original-only run, leaving the untouched files for the
+    # existing update in place; only the declared period is collected.
+    manifest_path = handoff / "run_summary.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["periods"] = {"original": manifest["periods"]["original"]}
+    manifest["committed_end_return"] = "2016-12"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    original, meta = baseline_from_run(handoff, source_ref="fixture-source-test")
+    assert set(original.period) == {"original"}
+    assert meta["committed_end_return"] == "2016-12"
+
+
+def test_generated_smoke_without_forecast_count_files(final_bundle, tmp_path):
+    from gkx_cost_inputs import FORECAST_FIELDS, baseline_from_run
+
+    handoff, _ = final_bundle
+    smoke = tmp_path / "smoke"
+    smoke.mkdir()
+    manifest = json.loads((handoff / "run_summary.json").read_text(encoding="utf-8"))
+    manifest.update(sample="Synthetic test data", profile="smoke")
+    (smoke / "run_summary.json").write_text(json.dumps(manifest), encoding="utf-8")
+    for period in manifest["periods"]:
+        (smoke / period).mkdir()
+        for f in ("portfolio_monthly.csv", "turnover_monthly.csv", "table_08.csv"):
+            (smoke / period / f).write_bytes((handoff / period / f).read_bytes())
+    frame, _ = baseline_from_run(smoke, source_ref="fixture-only", fixture=True)
+    assert len(frame) == 144
+    assert frame[FORECAST_FIELDS].isna().all(axis=None)
+    with pytest.raises(ValueError, match="Expected a Historical sample"):
+        baseline_from_run(smoke, source_ref="fixture-only")
