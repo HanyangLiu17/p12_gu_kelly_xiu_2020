@@ -162,6 +162,10 @@ DISPLAY = {
     "max_drawdown_pct": "Max DD (%)",
     "max_one_month_loss_pct": "Max 1M loss (%)",
     "mean_ret_pct": "Mean (%)",
+    "alpha_pct": "Alpha (%)",
+    "alpha_t": "Alpha t",
+    "r2_pct": "R2 (%)",
+    "ir": "IR",
     "turnover_pct": "Turn. 1W (%)",
     "full_turnover_pct": "Turn. 2W (%)",
     "turnover_months": "Turn. mo.",
@@ -222,6 +226,8 @@ def _table_for_report(key, frame):
     elif key == "table_04":
         frame = frame.set_index("variable").reindex(MACRO_PREDICTORS).reset_index()
         frame["variable"] = frame["variable"].str.removeprefix("macro_")
+        numeric = frame.select_dtypes(include="number").columns
+        frame[numeric] = frame[numeric].where(frame[numeric].abs() >= 5e-4, 0.0)
         frame = frame.rename(columns=MACRO_MODEL_LABELS)
     elif key == "table_05":
         val_col = "prior_mean_r2_pct" if "prior_mean_r2_pct" in frame else "r2_oos_pct"
@@ -269,6 +275,9 @@ def _table_for_report(key, frame):
                 "sharpe_rank",
             ],
         ].copy()
+        frame["sharpe_rank"] = frame["sharpe_rank"].map(
+            lambda value: str(int(round(value))) if pd.notna(value) else "--"
+        )
     return frame.rename(
         columns=lambda col: DISPLAY.get(
             col, col.replace("_", " ").title() if col.islower() else col
@@ -400,7 +409,7 @@ def write_report(output):
         "and aggregates stock forecasts to portfolios.",
         _latex(
             "The historical design uses CRSP, Compustat, Welch–Goyal, Kenneth French and FRED. "
-            f"This run used {sample.lower()} with the {manifest['profile']} model configuration."
+            f"This run used the {sample.lower()} with the {manifest['profile']} model configuration."
         ),
         _latex(
             "Portfolio returns and paired forecasts are computed when each signed leg "
@@ -451,10 +460,15 @@ def write_report(output):
                 "GBRT across 1 to 1,000 trees (255 histogram bins), and 5-member neural "
                 "ensembles up to 60 epochs over 3 L1 penalties and 2 learning rates."
             )
+        binary_note = (
+            "binary indicators encoded in {0, 1}"
+            if binary_mode == "zero_one"
+            else f"binary indicator mode {binary_mode}"
+        )
         body.insert(
             -1,
             _latex(
-                f"{profile_detail} Feature preprocessing uses binary_mode={binary_mode}. "
+                f"{profile_detail} Feature preprocessing uses {binary_note}. "
                 "Table 8 reports simple peak-to-trough wealth drawdown and both one-way "
                 "and full two-way turnover; the transaction-cost extension deducts "
                 "0 to 50 bps per dollar of full two-way turnover."
@@ -469,14 +483,16 @@ def write_report(output):
             body.insert(-1, _latex(_nn_ensemble_text(output)))
     for period, info in periods.items():
         folder = output / period
-        body += [
-            r"\clearpage\section{" + _latex(period.title() + " period") + "}",
-            _latex(
+        section_header = [
+            r"\section{" + _latex(period.title() + " period") + "}",
+            r"\noindent "
+            + _latex(
                 f"Sample: {info['first_return']} through {info['last_return']} "
                 f"({info['forecast_months']} months). {_period_text(info)}"
             ),
+            r"\medskip",
         ]
-        for key, (title, caption) in TABLES.items():
+        for table_index, (key, (title, caption)) in enumerate(TABLES.items()):
             raw = pd.read_csv(folder / f"{key}.csv")
             if key == "validation" and len(raw) > 40:
                 raw["exhibit"] = raw.check.str.split(" / ", n=1).str[0]
@@ -508,6 +524,7 @@ def write_report(output):
             )
             body += [
                 r"\begin{landscape}",
+                *(section_header if table_index == 0 else ()),
                 r"\small",
                 r"\subsection*{" + title + "}",
             ]
