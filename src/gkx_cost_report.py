@@ -818,6 +818,201 @@ def _findings_takeaways(tables, metadata, middle, high):
     return findings
 
 
+def _robustness_exhibits(tables, metadata, middle, high):
+    """Render a fixed-model sensitivity check and matched-month diagnostics."""
+    names = (
+        "robustness_model_status",
+        "robustness_summary",
+        "robustness_conditional",
+        "robustness_calendar",
+    )
+    if not all(name in tables for name in names):
+        return [], []
+    status, summary, conditional, calendar = [tables[name] for name in names]
+    never = _order(status.loc[status.flag_status.eq("never_flat"), "model"])
+    affected = _order(status.loc[status.flag_status.eq("flat_observed"), "model"])
+    unknown = _order(status.loc[status.flag_status.eq("unknown"), "model"])
+    prose = [
+        f"The main analysis retains all {len(status)} portfolio models. "
+        "The robustness check restricts the model set to strategies with known nonflat predictions throughout both samples, keeping the original common monthly calendars and transactions fixed. "
+        "The screen uses realized forecast flags and is an ex post diagnostic, rather than a model-selection rule for future trading.",
+    ]
+    if affected:
+        prose.append("Models with observed flat forecasts: " + ", ".join(map(_label, affected)) + ".")
+    if never:
+        prose.append("Models retained in the sensitivity check: " + ", ".join(map(_label, never)) + ".")
+    else:
+        prose.append("No models have complete known nonflat forecasts, so the restricted-model estimates are unavailable.")
+    if unknown:
+        prose.append(
+            "Insufficient flag coverage prevents classifying " + ", ".join(map(_label, unknown)) + " as never flat."
+        )
+
+    exhibit_rows = []
+    for period in _periods(summary):
+        for scope, scope_name in (("all_models", "All"), ("never_flat", "Never flat")):
+            a = _row(summary, period=period, weighting="VW", scope=scope, cost_bps=middle)
+            b = _row(summary, period=period, weighting="VW", scope=scope, cost_bps=high)
+            if a is None or b is None:
+                continue
+            exhibit_rows.append(
+                {
+                    "Period": period,
+                    "Scope": scope_name,
+                    "Months": int(a.common_months),
+                    "Models": int(a.models),
+                    f"Positive {high:g}": (
+                        f"{int(b.positive_net_models)}/{int(b.models)}"
+                        if pd.notna(b.positive_net_models) else "n.a."
+                    ),
+                    f"Declined {middle:g}": (
+                        f"{int(a.models_net_declined)}/{int(a.models)}"
+                        if pd.notna(a.models_net_declined)
+                        else "--"
+                    ),
+                    "Pearson": _fmt(a.pearson_turnover_mean_return),
+                    "Spearman": _fmt(a.spearman_turnover_mean_return),
+                    f"NN4 adv. {middle:g}": _fmt(a.nn4_net_premium, 3, 100),
+                }
+            )
+    exhibits = []
+    if exhibit_rows:
+        exhibits.append(
+            (
+                "Table E4. Fixed-model robustness (value-weighted)",
+                pd.DataFrame(exhibit_rows),
+                "Positive counts strategies with positive monthly mean net returns. Declined counts strategies with lower mean net returns in the update at the stated fee (bps). Correlations are across model averages of gross return and full turnover. NN4 advantage is the monthly net premium over OLS-3 in percentage points.",
+            )
+        )
+
+    old = _row(summary, period="original", weighting="VW", scope="never_flat", cost_bps=high)
+    new = _row(summary, period="update", weighting="VW", scope="never_flat", cost_bps=high)
+    upd = _row(summary, period="update", weighting="VW", scope="never_flat", cost_bps=middle)
+    orig = _row(summary, period="original", weighting="VW", scope="never_flat", cost_bps=middle)
+    if not _is_fixture(metadata) and old is not None and new is not None and upd is not None and orig is not None:
+        if old.positive_net_models / old.models > new.positive_net_models / new.models:
+            decline = (
+                f"At {middle:g} bps, {int(upd.models_net_declined)} of {int(upd.models)} "
+                "have lower net means in the update. "
+                if pd.notna(upd.models_net_declined) else ""
+            )
+            prose.append(
+                f"Among never-flat models, positive mean returns after {high:g} bps fall from "
+                f"{int(old.positive_net_models)}/{int(old.models)} in the original period to "
+                f"{int(new.positive_net_models)}/{int(new.models)} in the update. "
+                f"{decline}"
+                "The decline in economic resilience persists without the affected models."
+            )
+        if (
+            pd.notna(orig.nn_turnover_monotonic) and pd.notna(upd.nn_turnover_monotonic)
+            and not bool(orig.nn_turnover_monotonic) and not bool(upd.nn_turnover_monotonic)
+        ):
+            prose.append("Within the retained neural networks, turnover remains nonmonotonic in depth in both periods.")
+        if orig.nn4_net_premium > 0 and upd.nn4_net_premium > 0:
+            prose.append(
+                f"NN4's net advantage over OLS-3 remains positive at {middle:g} bps "
+                f"({_fmt(orig.nn4_net_premium,3,100)} and {_fmt(upd.nn4_net_premium,3,100)} pp/month). "
+                "Because both models are retained on the same dates, the pairwise estimates are unchanged."
+            )
+        if upd.nn4_gross_change < 0 and upd.nn4_cost_savings > 0 and upd.nn4_net_change < 0:
+            prose.append(
+                f"NN4's {_fmt(upd.nn4_net_change,3,100)} pp net decline at {middle:g} bps still reflects "
+                f"{_fmt(upd.nn4_gross_change,3,100)} pp gross-return change, partly offset by {_fmt(upd.nn4_cost_savings,3,100)} pp cost savings."
+            )
+
+    attrition = []
+    for row in calendar.itertuples(index=False):
+        if pd.notna(row.all_nonflat_months):
+            first = getattr(row, "first_all_nonflat_month", pd.NaT)
+            last = getattr(row, "last_all_nonflat_month", pd.NaT)
+            bounds = (
+                f" ({pd.Timestamp(first):%Y-%m} to {pd.Timestamp(last):%Y-%m})"
+                if pd.notna(first) and pd.notna(last) else ""
+            )
+            attrition.append(
+                f"{row.period}: {int(row.all_nonflat_months)}/{int(row.common_months)}{bounds}"
+            )
+    if attrition and affected:
+        prose.append(
+            "Requiring every model to be known nonflat in the same month leaves "
+            + "; ".join(attrition)
+            + ". We prefer retaining the full date range to avoid concentrating the comparison in a few market environments."
+        )
+
+    periods = _periods(summary)
+    period = "update" if "update" in periods else periods[-1] if periods else None
+    detail_rows = []
+    reversals = []
+    flat = tables["flat_signal_performance"]
+    diag = tables["flat_signal_diagnostic"]
+    if period is not None:
+        def fmt_pair(a, b, field, decimals=2, multiplier=100):
+            def value(row):
+                return _fmt(row[field], decimals, multiplier) if row is not None else "n.a."
+            return f"{value(a)} / {value(b)}"
+
+        for model in affected:
+            all_mid = _row(conditional, period=period, weighting="VW", model=model, cost_bps=middle, condition="all")
+            non_mid = _row(conditional, period=period, weighting="VW", model=model, cost_bps=middle, condition="nonflat")
+            all_high = _row(conditional, period=period, weighting="VW", model=model, cost_bps=high, condition="all")
+            non_high = _row(conditional, period=period, weighting="VW", model=model, cost_bps=high, condition="nonflat")
+            flat_trade = _row(flat, period=period, weighting="VW", model=model, cost_bps=0, flat_signal=True)
+            non_trade = _row(flat, period=period, weighting="VW", model=model, cost_bps=0, flat_signal=False)
+            if all_mid is None:
+                continue
+            counts = {}
+            for which in periods:
+                d = _row(diag, period=which, weighting="VW", model=model)
+                if d is not None:
+                    counts[which.capitalize()[:4] + " flat"] = (
+                        int(d.common_flat_signal_months)
+                        if pd.notna(d.common_flat_signal_months) else "n.a."
+                    )
+            detail_rows.append(
+                {
+                    "Model": _label(model),
+                    **counts,
+                    "Turn: flat / nonflat": fmt_pair(flat_trade, non_trade, "mean_traded_fraction", 1),
+                    f"Net {middle:g}: all / nonflat": fmt_pair(all_mid, non_mid, "mean_net", 3),
+                    **(
+                        {f"Net {high:g}: all / nonflat": fmt_pair(all_high, non_high, "mean_net", 3)}
+                        if high != middle else {}
+                    ),
+                }
+            )
+            if non_mid is not None and all_mid.net_premium > 0 and non_mid.net_premium < 0:
+                reversals.append(
+                    f"{_label(model)} ({_fmt(all_mid.net_premium,3,100)} to {_fmt(non_mid.net_premium,3,100)} pp/month)"
+                )
+    if detail_rows:
+        exhibits.append(
+            (
+                f"Table E5. Flat-signal sensitivity ({period}, value-weighted)",
+                pd.DataFrame(detail_rows),
+                "Flat counts refer to comparable months. Turnover is percent of reference capital; net returns are monthly percent. Conditional comparisons keep actual trades and use model-specific dates.",
+            )
+        )
+        prose.append(
+            "The nonflat comparison conditions on months with observed cross-sectional variation. Returns on flat months reflect deterministic tie-breaking; a low turnover estimate can therefore reflect a lack of ranking information. The restricted-month estimates use different dates across affected models and preserve the original transactions, including any transition from a prior flat month."
+        )
+        if not _is_fixture(metadata):
+            if reversals:
+                prose.append(
+                    f"At {middle:g} bps, matched OLS-3 premiums reverse sign on nonflat months for "
+                    + "; ".join(reversals)
+                    + "."
+                )
+            g = _row(conditional, period=period, weighting="VW", model="GLM", cost_bps=high, condition="nonflat")
+            p = _row(conditional, period=period, weighting="VW", model="GLM", cost_bps=high, condition="nonflat_with_nonflat_prior")
+            if g is not None and p is not None and g.months > p.months > 0:
+                prose.append(
+                    f"At {high:g} bps, GLM's conditional mean net return changes from {_fmt(g.mean_net,3,100)} percent "
+                    f"({int(g.months)} nonflat months) to {_fmt(p.mean_net,3,100)} percent ({int(p.months)} months) "
+                    "when requiring the immediately preceding month to be nonflat as well. Its high-fee estimate is sensitive to transitions."
+                )
+    return prose, exhibits
+
+
 def _latex(text):
     replacements = {
         "\\": r"\textbackslash{}",
@@ -882,6 +1077,28 @@ def write_extension_results(output, tables, metadata):
     _flat(output, tables, metadata)
     prose = _research_text(tables, metadata, middle, high)
     takeaways = _findings_takeaways(tables, metadata, middle, high)
+    robust_prose, robust_exhibits = _robustness_exhibits(tables, metadata, middle, high)
+    if robust_prose and not _is_fixture(metadata):
+        narrative = next(
+            (p for p in robust_prose if p.endswith("The decline in economic resilience persists without the affected models.")),
+            None,
+        )
+        if narrative is not None:
+            robust_data = tables["robustness_summary"]
+            original = _row(robust_data, period="original", weighting="VW", scope="never_flat", cost_bps=middle)
+            update = _row(robust_data, period="update", weighting="VW", scope="never_flat", cost_bps=middle)
+            if (
+                original is not None and update is not None
+                and original.nn4_net_premium > 0 and update.nn4_net_premium > 0
+                and pd.notna(original.nn_turnover_monotonic) and not bool(original.nn_turnover_monotonic)
+                and pd.notna(update.nn_turnover_monotonic) and not bool(update.nn_turnover_monotonic)
+                and update.nn4_gross_change < 0 and update.nn4_net_change < 0
+                and update.nn4_cost_savings > 0
+            ):
+                takeaways["robustness"] = (
+                    "The main conclusions survive the restriction to never-flat models.",
+                    "The within-network turnover pattern, the deterioration of net performance in the update, and NN4's premium relative to OLS-3 remain in the restricted comparison.",
+                )
     t1, t2, t3 = [
         _display_table(summary, middle, high, kind, tables["benchmark_comparison"])
         for kind in ("turnover", "stress", "benchmark")
@@ -975,6 +1192,17 @@ def write_extension_results(output, tables, metadata):
                 ],
             )
         )
+    if robust_prose:
+        robust_content = [_paragraphs(robust_prose)]
+        for name, table, note in robust_exhibits:
+            robust_content.extend(
+                [
+                    r"\subsection*{" + _latex(name) + "}",
+                    _table_latex(table),
+                    _latex(note),
+                ]
+            )
+        pages.append(_page("Robustness check: flat forecasts", robust_content))
     pages.append(
         "\n\n".join(
             [
@@ -1008,6 +1236,10 @@ def write_extension_results(output, tables, metadata):
         ("Net-of-cost performance", "stress", t2, "net_sharpe_sensitivity"),
         ("Incremental economic value", "incremental", t3, "relative_economic_value"),
         ("Changes over time", "changes", None, "period_decomposition"),
+        *(
+            [("Robustness check: flat forecasts", "robustness", None, None)]
+            if robust_prose else []
+        ),
         ("Path risk", "risk", None, "cumulative_wealth"),
         (
             "Interpretation and limitations",
@@ -1031,9 +1263,18 @@ def write_extension_results(output, tables, metadata):
             heading, interpretation = takeaways[key]
             md.extend([f"**{heading}** {interpretation}", ""])
             html.append(f"<p><strong>{escape(heading)}</strong> {escape(interpretation)}</p>")
-        md.extend(sum(([p, ""] for p in prose[key]), []))
-        html.extend(f"<p>{escape(p)}</p>" for p in prose[key])
-        if table is not None:
+        paragraphs = robust_prose if key == "robustness" else prose[key]
+        md.extend(sum(([p, ""] for p in paragraphs), []))
+        html.extend(f"<p>{escape(p)}</p>" for p in paragraphs)
+        exhibits = (
+            robust_exhibits if key == "robustness"
+            else [(None, table, None)] if table is not None
+            else []
+        )
+        for exhibit_name, table, note in exhibits:
+            if exhibit_name:
+                md.extend(["### " + exhibit_name, ""])
+                html.append(f"<h3>{escape(exhibit_name)}</h3>")
             rows = [
                 "| " + " | ".join(table.columns) + " |",
                 "| " + " | ".join(["---"] * len(table.columns)) + " |",
@@ -1057,6 +1298,9 @@ def write_extension_results(output, tables, metadata):
                     "</section>",
                 ]
             )
+            if note:
+                md.extend([note, ""])
+                html.append(f"<p>{escape(note)}</p>")
         if chart:
             caption = CHARTS[chart][1]
             md.extend([f"![{caption}]({chart}.png)", caption, ""])

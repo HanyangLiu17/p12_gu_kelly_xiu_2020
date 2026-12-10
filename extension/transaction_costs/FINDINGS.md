@@ -121,6 +121,54 @@ Across VW models, 11 of 12 scored strategies have lower average net returns in t
 ![Update minus original mean net return equals gross return change plus savings in trading costs.](period_decomposition.png)
 Update minus original mean net return equals gross return change plus savings in trading costs.
 
+## Robustness check: flat forecasts
+
+**The main conclusions survive the restriction to never-flat models.** The within-network turnover pattern, the deterioration of net performance in the update, and NN4's premium relative to OLS-3 remain in the restricted comparison.
+
+The main analysis retains all 12 portfolio models. The robustness check restricts the model set to strategies with known nonflat predictions throughout both samples, keeping the original common monthly calendars and transactions fixed. The screen uses realized forecast flags and is an ex post diagnostic, rather than a model-selection rule for future trading.
+
+Models with observed flat forecasts: PLS, ENet+H, GLM+H, GBRT+H.
+
+Models retained in the sensitivity check: OLS-3+H, PCR, RF, NN1, NN2, NN3, NN4, NN5.
+
+Among never-flat models, positive mean returns after 50 bps fall from 7/8 in the original period to 1/8 in the update. At 25 bps, 8 of 8 have lower net means in the update. The decline in economic resilience persists without the affected models.
+
+Within the retained neural networks, turnover remains nonmonotonic in depth in both periods.
+
+NN4's net advantage over OLS-3 remains positive at 25 bps (1.198 and 1.264 pp/month). Because both models are retained on the same dates, the pairwise estimates are unchanged.
+
+NN4's -1.296 pp net decline at 25 bps still reflects -1.335 pp gross-return change, partly offset by 0.038 pp cost savings.
+
+Requiring every model to be known nonflat in the same month leaves original: 275/359 (1987-02 to 2014-12); update: 12/108 (2022-01 to 2022-12). We prefer retaining the full date range to avoid concentrating the comparison in a few market environments.
+
+The nonflat comparison conditions on months with observed cross-sectional variation. Returns on flat months reflect deterministic tie-breaking; a low turnover estimate can therefore reflect a lack of ranking information. The restricted-month estimates use different dates across affected models and preserve the original transactions, including any transition from a prior flat month.
+
+At 25 bps, matched OLS-3 premiums reverse sign on nonflat months for PLS (0.903 to -0.126 pp/month); GBRT+H (0.206 to -0.601 pp/month).
+
+At 50 bps, GLM's conditional mean net return changes from 0.286 percent (60 nonflat months) to -0.012 percent (58 months) when requiring the immediately preceding month to be nonflat as well. Its high-fee estimate is sensitive to transitions.
+
+### Table E4. Fixed-model robustness (value-weighted)
+
+| Period | Scope | Months | Models | Positive 50 | Declined 25 | Pearson | Spearman | NN4 adv. 25 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| original | All | 359 | 12 | 7/12 | -- | 0.39 | 0.15 | 1.198 |
+| original | Never flat | 359 | 8 | 7/8 | -- | 0.63 | 0.14 | 1.198 |
+| update | All | 108 | 12 | 2/12 | 11/12 | 0.64 | 0.66 | 1.264 |
+| update | Never flat | 108 | 8 | 1/8 | 8/8 | 0.95 | 0.93 | 1.264 |
+
+Positive counts strategies with positive monthly mean net returns. Declined counts strategies with lower mean net returns in the update at the stated fee (bps). Correlations are across model averages of gross return and full turnover. NN4 advantage is the monthly net premium over OLS-3 in percentage points.
+
+### Table E5. Flat-signal sensitivity (update, value-weighted)
+
+| Model | Orig flat | Upda flat | Turn: flat / nonflat | Net 25: all / nonflat | Net 50: all / nonflat |
+| --- | --- | --- | --- | --- | --- |
+| PLS | 24 | 60 | 10.5 / 179.9 | 0.163 / -0.193 | -0.052 / -0.643 |
+| ENet+H | 24 | 12 | 46.0 / 292.8 | -0.906 / -0.977 | -1.570 / -1.709 |
+| GLM+H | 24 | 48 | 33.4 / 317.2 | 0.592 / 1.079 | 0.115 / 0.286 |
+| GBRT+H | 12 | 36 | 15.4 / 225.2 | -0.534 / -0.910 | -0.922 / -1.473 |
+
+Flat counts refer to comparable months. Turnover is percent of reference capital; net returns are monthly percent. Conditional comparisons keep actual trades and use model-specific dates.
+
 ## Path risk
 
 **Implementation costs can amplify drawdowns as well as reduce average returns.** We therefore evaluate the monthly net-return path alongside mean returns and Sharpe ratios.
@@ -159,5 +207,9 @@ Trading volume conditional on whether all forecasts are identical; labels show m
 - [benchmark_comparison.csv](benchmark_comparison.csv)
 - [period_decomposition.csv](period_decomposition.csv)
 - [flat_signal_performance.csv](flat_signal_performance.csv)
+- [robustness_model_status.csv](robustness_model_status.csv)
+- [robustness_summary.csv](robustness_summary.csv)
+- [robustness_conditional.csv](robustness_conditional.csv)
+- [robustness_calendar.csv](robustness_calendar.csv)
 - [average_cost_reconciliation.csv](average_cost_reconciliation.csv)
 - [run_summary.json](run_summary.json)

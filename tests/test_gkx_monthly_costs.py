@@ -313,6 +313,9 @@ def test_complete_offline_report_preserves_inputs(tmp_path):
     assert metadata["common_months"] == {"original": 359, "update": 108}
     assert metadata["count_aggregate_mean_checks"] == 240
     assert metadata["count_published_cost_field_checks"] == 1920
+    assert set(metadata["flat_signal_robustness"]["never_flat_models"]) == {
+        "OLS-3", "PCR", "RF", "NN1", "NN2", "NN3", "NN4", "NN5",
+    }
     assert len(tables["cost_summary"]) == 240
     assert len(tables["cost_monthly"]) == 56160
     review = publication.parents[1] / "extension/transaction_costs"
@@ -323,6 +326,10 @@ def test_complete_offline_report_preserves_inputs(tmp_path):
         "average_cost_reconciliation",
         "turnover_performance",
         "flat_signal_diagnostic",
+        "robustness_model_status",
+        "robustness_summary",
+        "robustness_conditional",
+        "robustness_calendar",
     ):
         expected = pd.read_csv(review / f"{name}.csv")
         observed = pd.read_csv(out / f"{name}.csv")

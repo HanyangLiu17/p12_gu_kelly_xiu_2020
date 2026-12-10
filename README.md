@@ -30,7 +30,7 @@ The first invocation installs the locked Python dependencies. Full retraining ne
 
 1. `unified_data` verifies or constructs Ivonne’s dated, ranked stock-month panel, computes its fingerprint and writes an immutable plan. Use `prepared=/path/to/prepared` to reuse an authorized prepared copy or `snapshot=/path/to/raw` to build from a WRDS export. The run records the eligible universe, raw coverage and return dates once for both implementations.
 2. `unified_fit` runs Ivonne’s estimators in `src/gkx_models.py` and Jerry’s estimators in `replications/jerry/src/gkx/`. Each writes a separate annual directory with forecasts, ablations, selected parameters and a receipt. New fits retain their weights. Jerry’s training keeps restartable validation candidates, ablation progress, and optimizer state for accelerated ENet/GLM fits. The C++ spline/tree and optional CUDA backends must pass their fold checks. Numerical tolerances and Table 1 score accumulation use double precision where specified.
-3. `reproduce` verifies the forecast keys, input identity, finite forecasts, importance, and reported convergence. It selects an entire stock-forecast vector for a model-year. Both independent sets of results remain available. Selected stock forecasts generate the six tables, three research figures, monthly holdings-based returns and turnover, including the December-to-January update transition. Hanyang and Sally’s PR 7 then consumes these monthly portfolios, counts and Table 8. Its receipt hashes identify the exact inputs.
+3. `reproduce` verifies the forecast keys, input identity, finite forecasts, importance, and reported convergence. It selects an entire stock-forecast vector for a model-year. Both independent sets of results remain available. Selected stock forecasts generate the six tables, three research figures, monthly holdings-based returns and turnover, including the December-to-January update transition. Hanyang and Sally’s PR 7 then consumes these monthly portfolios, counts and Table 8. Its receipt hashes identify the exact inputs. The extension also reports flat-signal robustness on common and conditional calendars.
 4. The selected PDF, executed data tours and three ChartBook catalogs are available under the path recorded in `_output/unified-historical/current.json` (or `unified-fixture`). Open `site/index.html` or `report.pdf`. Inspect `authors/{jerry,ivonne}/`, `model_year_selection.csv`, `candidates.csv`, `stock_history_benchmark.csv` and `comparison_to_paper.csv`. The last file aligns up to 1,285 paper cells across six exhibits per period. Update-period paper values are blank. If both sources fail a model-year, the attempt writes partial tables, coverage and the comparison to `audits/` and reports its location in `latest_attempt.json`. The previous complete release remains accessible.
 
 ### Selection and benchmarks
@@ -145,6 +145,13 @@ OLS-3 benchmark. It is a fixed-strategy stress test, not a cost-aware model fit.
    neither returns in those months nor low turnover establish forecast skill.
    Security-specific spreads, borrowing, financing, market impact, portfolio
    redesign and capacity are not modeled.
+6. Test the sensitivity of the main conclusions to flat forecasts. Repeat the
+   model-level comparison using a fixed subset with known, nonflat forecasts
+   throughout both periods while retaining the original common calendar.
+   Examine affected models on their own nonflat months against OLS-3 on the
+   same dates, with an additional check excluding transitions from flat
+   forecasts. This is a retrospective diagnostic of the existing trades;
+   the primary analysis retains all twelve strategies.
 
 ### One research workflow
 
@@ -157,7 +164,7 @@ same results. Original contributions remain in Git history.
 | --- | --- |
 | `publication/p12/transaction_cost_inputs/` | Reviewed monthly portfolio-level input, source hashes and full handoff audit |
 | `src/gkx_cost_inputs.py`, `src/gkx_handoff_audit.py` | Input validation, calendars, coverage, Table 8 reconciliation and provenance |
-| `src/gkx_costs.py` | Unified numerical engine for all models; costs, paths, model-family comparisons, benchmark premiums and period changes |
+| `src/gkx_costs.py` | Unified numerical engine for all models; costs, paths, model-family comparisons, benchmark premiums, period changes and flat-signal robustness |
 | `src/gkx_average_costs.py` | Independent arithmetic-average identity used as validation, not a second report |
 | `src/gkx_transaction_costs.py`, `src/gkx_cost_report.py` | Task entry point and generated findings, exhibits and LaTeX chapter |
 | `extension/transaction_costs/README.md` | Method, input schema, output definitions and reproduction instructions |

@@ -194,6 +194,30 @@ path = "flat_signal_performance.csv"
 sources = ["cost_monthly"]
 docs = "Descriptive conditional means; no change to the strategy."
 
+[dataframes.robustness_model_status]
+name = "Flat-forecast robustness model selection"
+path = "robustness_model_status.csv"
+sources = ["cost_baseline"]
+docs = "Classify models across both periods; only complete known flags with zero flat months qualify for the fixed never-flat subset."
+
+[dataframes.robustness_summary]
+name = "Full and never-flat model comparisons"
+path = "robustness_summary.csv"
+sources = ["cost_summary", "robustness_model_status"]
+docs = "Positive gross and net returns, descriptive cross-model associations, NN depth and NN4 versus OLS-3 comparisons on the unchanged primary calendar."
+
+[dataframes.robustness_conditional]
+name = "Affected-model conditional performance"
+path = "robustness_conditional.csv"
+sources = ["cost_monthly", "robustness_model_status"]
+docs = "Fixed realized positions and transactions, including and excluding flat and transition months, matched to OLS-3 on the same selected dates."
+
+[dataframes.robustness_calendar]
+name = "Calendar attrition from excluding flat forecasts"
+path = "robustness_calendar.csv"
+sources = ["cost_baseline"]
+docs = "Counts of common months surviving an all-model forecast-flag filter; illustrates the market-window selection implied by dropping dates."
+
 [dataframes.average_cost_reconciliation]
 name = "Average-cost identity validation"
 path = "average_cost_reconciliation.csv"
