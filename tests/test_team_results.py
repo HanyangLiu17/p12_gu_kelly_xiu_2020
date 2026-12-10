@@ -63,3 +63,22 @@ def test_supervisor_expands_only_after_pilot_and_skips_active():
     rows.extend([row("GLM", 2021), row("ENet", 2002)])
     flags = {f[1]: f[3:] for f in filters(rows, False)}
     assert flags["GLM"] == ["2024", "2021"] and flags["ENet"] == ["2001"]
+
+
+def test_joint_chartbook_has_readme_and_existing_table_paths(tmp_path):
+    import tomllib
+
+    from catalogue import write_catalogue
+
+    for owner in ("jerry", "ivonne"):
+        folder = tmp_path / owner / "original"
+        folder.mkdir(parents=True)
+        (folder / "table_01.csv").write_text("model,r2\nOLS,0.2\n")
+    (tmp_path / "comparison").mkdir()
+    write_catalogue(tmp_path)
+    config = tomllib.loads((tmp_path / "chartbook.toml").read_text())
+    assert (tmp_path / "README.md").is_file() and (tmp_path / "index.html").is_file()
+    assert {entry["path"] for entry in config["dataframes"].values()} == {
+        "jerry/original/table_01.csv",
+        "ivonne/original/table_01.csv",
+    }

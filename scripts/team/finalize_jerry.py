@@ -14,6 +14,59 @@ from filelock import FileLock
 from verify_fit import setup, size_time
 
 
+def check_table1(score, years, names, folder, exhibit):
+    """Rebuild every cell from return-month keys and stock-level squared errors."""
+    score = score.rename(columns={"target_date": "date"}).sort_values(
+        ["date", "market_cap", "permno"]
+    )
+    ranking = score.groupby("date", sort=False)
+    score = score.assign(
+        all=True,
+        top_1000=ranking.cumcount(ascending=False) < 1000,
+        bottom_1000=ranking.cumcount() < 1000,
+    )
+    keys = ["date", "permno"]
+    labels = {"all": "All", "top_1000": "Top 1,000", "bottom_1000": "Bottom 1,000"}
+    totals = []
+    for year, period in score.groupby(score.date.dt.year):
+        for model in names:
+            raw = pd.read_csv(
+                folder / str(year) / model / "predictions.csv", parse_dates=["date"]
+            )
+            if not raw.model.eq(model).all():
+                raise ValueError(f"Forecast label mismatch for {year}/{model}")
+            values = period.merge(
+                raw, on=keys, how="outer", validate="one_to_one", indicator=True
+            )
+            if (
+                not values._merge.eq("both").all()
+                or not np.isfinite(values.prediction).all()
+            ):
+                raise ValueError(f"Incomplete forecast keys for {year}/{model}")
+            for tag in labels:
+                v = values[values[tag] & np.isfinite(values.excess_return)]
+                y = v.excess_return.to_numpy(dtype="f8")
+                err = y - v.prediction.to_numpy(dtype="f8")
+                totals.append(
+                    dict(
+                        universe=tag,
+                        model=model,
+                        jerry_months=v.date.nunique(),
+                        jerry_stock_months=len(y),
+                        jerry_sse=err @ err,
+                        jerry_zero_sse=y @ y,
+                    )
+                )
+    if set(years) != set(score.date.dt.year):
+        raise ValueError("Incomplete score calendar")
+    result = pd.DataFrame(totals).groupby(["universe", "model"], as_index=False).sum()
+    table = pd.read_csv(exhibit / "table_01.csv", index_col=0)
+    actual = [table.loc[labels[u], m] for u, m in zip(result.universe, result.model)]
+    computed = 100 * (1 - result.jerry_sse / result.jerry_zero_sse.replace(0, np.nan))
+    np.testing.assert_allclose(actual, computed, rtol=1e-6, atol=1e-5, equal_nan=True)
+    result.to_csv(exhibit / "table1_coverage.csv", index=False)
+
+
 def finalize(run, repairs, output):
     info = setup(run)
     cfg = read(run / "run.json")
@@ -152,28 +205,11 @@ def finalize(run, repairs, output):
             dest = build_report(
                 sample, ylist, view, identity, names, args(), part, False
             )
-            score = sample[sample.target_date.dt.year.isin(ylist)][
-                ["target_date", "permno", "market_cap", "excess_return"]
-            ].sort_values(["target_date", "market_cap", "permno"])
-            ranking = score.groupby("target_date", sort=False)
-            tags = {
-                "all": np.ones(len(score), dtype=bool),
-                "top_1000": ranking.cumcount(ascending=False) < 1000,
-                "bottom_1000": ranking.cumcount() < 1000,
-            }
-            cover = []
-            for u, mask in tags.items():
-                observed = score[mask & np.isfinite(score.excess_return)]
-                cover.extend(
-                    dict(
-                        universe=u,
-                        model=m,
-                        jerry_months=observed.target_date.nunique(),
-                        jerry_stock_months=len(observed),
-                    )
-                    for m in names
-                )
-            write_csv(dest / "table1_coverage.csv", cover)
+            score = sample.loc[
+                sample.target_date.dt.year.isin(ylist),
+                ["target_date", "permno", "market_cap", "excess_return"],
+            ]
+            check_table1(score, ylist, names, years, dest)
             shutil.move(str(dest), stage / period)
         write_csv(stage / "model_year_status.csv", selected)
         atomic(

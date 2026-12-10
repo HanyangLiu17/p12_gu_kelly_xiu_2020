@@ -340,6 +340,21 @@ def collect(ivonne, jerry_input, output, handoff=None, status=None):
                 how="left",
                 validate="one_to_one",
             )
+            if "paper_r2_pct" not in tab and "original" in im["periods"]:
+                reference = pd.read_csv(i / "original/validation.csv")
+                source = reference[reference.check.str.startswith("Table 1 / ")].copy()
+                source[["universe", "model"]] = (
+                    source.check.str.split(" / ", expand=True).iloc[:, 1:].to_numpy()
+                )
+                source = source.rename(columns={"reference": "paper_r2_pct"}).assign(
+                    period="original"
+                )
+                tab = tab.merge(
+                    source[["period", "universe", "model", "paper_r2_pct"]],
+                    on=["period", "universe", "model"],
+                    how="left",
+                    validate="one_to_one",
+                )
             same_window = (
                 tab.ivonne_months.eq(tab.jerry_months) & tab.jerry_r2_pct.notna()
             )

@@ -75,6 +75,13 @@ def write_catalogue(root):
             + "".join("<li>" + link + "</li>" for link in links)
             + "</ul>"
         )
+    (root / "README.md").write_text(
+        "# GKX replication comparison\n\n"
+        "Ivonne's and Jerry's directories contain independently generated study tables. "
+        "Cross-implementation comparisons retain the original stock universes and period coverage. "
+        "The manifest records the source and profile for each study.\n",
+        encoding="utf-8",
+    )
     (root / "chartbook.toml").write_text("\n".join(sections) + "\n", encoding="utf-8")
     (root / "index.html").write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8"><title>GKX replication comparison</title>'
