@@ -36,9 +36,10 @@ contains monthly long-short portfolio aggregates, not stock-level observations:
 `monthly_portfolios.csv`, `manifest.json`, and `handoff_audit.json`. The manifest
 identifies the source run, data/schema units, date ranges, forecast coverage and
 hashes of the source files and published tables. The handoff audit reconstructs
-the original aggregate exhibits from the complete unrounded handoff. The full
-team handoff and raw licensed data stay outside Git. Validating aggregates does
-not independently verify individual security holdings or training checkpoints.
+the original aggregate exhibits from the complete unrounded handoff. The aggregate handoff is packaged in `publication/p12/handoff/monthly_inputs.zip`.
+The `review_tables` task restores its nine files, verifies each original v4 digest,
+and recomputes the monthly portfolio statistics. Stock-level holdings and
+training checkpoints require the licensed run.
 
 The current pin uses Ivonne's final **v4** handoff (publication commit
 `e5b1873fe26cdc06226003912b3afcdbb645f784`). All eight portfolio, turnover,

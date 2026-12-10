@@ -4,42 +4,19 @@ Branch: jiarui/unified-replication
 Historical replication: January 1987 through December 2016
 Update: January 2017 through December 2025
 
-1. Push the branch to the team repository
+1. Open the submitted historical results
 
-Extract GKX_Unified.zip and open PowerShell in the folder containing
-GKX_Unified.bundle. Git is the only prerequisite for this step. The following
-commands create a new working directory beside the bundle and push the
-committed project to GitHub.
+From a clean clone with uv, Python 3.12 and TeX installed, run
 
-    git clone -b jiarui/unified-replication .\GKX_Unified.bundle p12-gkx-publish
-    cd .\p12-gkx-publish
-    git remote set-url origin https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
-    git push -u origin jiarui/unified-replication
+    uv run --locked --python 3.12 python -m doit
 
-Sign in with a GitHub account that has write access to the team repository if
-Git prompts you. On GitHub, choose "Compare & pull request". Select main as
-the base and jiarui/unified-replication as the compare branch. The project
-files and their changes are already committed.
+Open _output/reviewed-site/replication_tables.xlsx for the six v4 tables in
+the original sample and update. The same directory holds report.pdf and the
+ChartBook index.html. With Python alone, the review_tables task rebuilds
+the workbook, the historical extension and the nine-file handoff under
+_output/gkx-reviewed/. See README.md for sources and independent refitting.
 
-If you imported the previous delivery into D:\finm32800\p12-gkx-unified,
-you can update that checkout instead. Start in the newly extracted folder.
-
-    $bundle = (Resolve-Path .\GKX_Unified.bundle).Path
-    cd D:\finm32800\p12-gkx-unified
-    git switch jiarui/unified-replication
-    git fetch "$bundle" refs/heads/jiarui/unified-replication
-    git merge --ff-only FETCH_HEAD
-    git remote get-url --push origin
-
-If origin points to the team repository, run the push command above. If it
-points to a local bundle, run the "git remote set-url" command first. If a
-fast-forward fails, inspect your local commits before continuing. To check
-what reached GitHub, compare the two commit IDs printed by these commands.
-
-    git rev-parse HEAD
-    git ls-remote --heads origin refs/heads/jiarui/unified-replication
-
-2. Read the historical results
+2. Optional comparisons distributed with older bundles
 
 GKX_Historical_Comparison.csv aligns 1,285 published table cells for each
 period. It compares Jerry's Midway archive and Ivonne's v4 results across six
@@ -117,3 +94,38 @@ rerun supplies a qualified candidate.
 The pipeline saves both authors' independent estimates and the combined
 estimates. It recalculates turnover across year boundaries from the selected
 stock forecasts before the transaction-cost extension runs.
+
+Appendix. Import a previously supplied Git bundle
+
+Extract GKX_Unified.zip and open PowerShell in the folder containing
+GKX_Unified.bundle. Git is the only prerequisite for this step. The following
+commands create a new working directory beside the bundle and push the
+committed project to GitHub.
+
+    git clone -b jiarui/unified-replication .\GKX_Unified.bundle p12-gkx-publish
+    cd .\p12-gkx-publish
+    git remote set-url origin https://github.com/HanyangLiu17/p12_gu_kelly_xiu_2020.git
+    git push -u origin jiarui/unified-replication
+
+Sign in with a GitHub account that has write access to the team repository if
+Git prompts you. On GitHub, choose "Compare & pull request". Select main as
+the base and jiarui/unified-replication as the compare branch. The project
+files and their changes are already committed.
+
+If you imported the previous delivery into D:\finm32800\p12-gkx-unified,
+you can update that checkout instead. Start in the newly extracted folder.
+
+    $bundle = (Resolve-Path .\GKX_Unified.bundle).Path
+    cd D:\finm32800\p12-gkx-unified
+    git switch jiarui/unified-replication
+    git fetch "$bundle" refs/heads/jiarui/unified-replication
+    git merge --ff-only FETCH_HEAD
+    git remote get-url --push origin
+
+If origin points to the team repository, run the push command above. If it
+points to a local bundle, run the "git remote set-url" command first. If a
+fast-forward fails, inspect your local commits before continuing. To check
+what reached GitHub, compare the two commit IDs printed by these commands.
+
+    git rev-parse HEAD
+    git ls-remote --heads origin refs/heads/jiarui/unified-replication

@@ -21,10 +21,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y latexmk texlive-latex-extra
       - name: Install the locked environment
         run: uv sync --locked --python 3.12
-      - name: Test both engines, the offline studies and their joint collection
-        run: uv run --locked python -m doit
-      - name: Validate the reviewed portfolio snapshot
-        run: uv run --locked python -m doit verify_cost_publication
+      - name: Run both test suites and exercise the two-engine fixture
+        run: uv run --locked python -m doit mode=fixture tests jerry_tests reproduce
+      - name: Build the graded v4 release
+        run: uv run --locked --python 3.12 python -m doit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gkx-v4-reviewed-results
+          if-no-files-found: error
+          path: |
+            _output/reviewed-site/replication_tables.xlsx
+            _output/reviewed-site/report.pdf
+            _output/reviewed-site/validation_audit.json
+            _output/reviewed-site/handoff_audit.json
 
   portability:
     runs-on: ${{ matrix.os }}

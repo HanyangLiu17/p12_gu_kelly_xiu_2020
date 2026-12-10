@@ -5,11 +5,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZipFile
 
 import pandas as pd
 from filelock import FileLock
 
-from gkx_diagnostics import _check, validation
+from gkx_cost_inputs import _validate_forecasts
+from gkx_diagnostics import validation
 from gkx_site_publication import _public_summary
 
 TABLE_KEYS = {
@@ -20,7 +22,6 @@ TABLE_KEYS = {
     "table_07": ["decile", "model"],
     "table_08": ["weighting", "model"],
 }
-CALENDAR = "Return calendar gaps"
 
 
 def period_tables(folder):
@@ -30,8 +31,8 @@ def period_tables(folder):
     return tables
 
 
-def audit_release(root):
-    """Re-evaluate the released comparisons and identify any archive-only inputs."""
+def audit_release(root, handoff=None):
+    """Re-evaluate the published comparisons and independently count calendar gaps."""
     root = Path(root)
     manifest = json.loads((root / "run_summary.json").read_text(encoding="utf-8"))
     summary = _public_summary(manifest, "appendix")
@@ -43,7 +44,25 @@ def audit_release(root):
             "check", verify_integrity=True
         )
         counts_file = folder / "filter_counts.csv"
-        counts = pd.read_csv(counts_file) if counts_file.is_file() else None
+        if counts_file.is_file():
+            counts = pd.read_csv(counts_file)
+            calendar_source = "filter_counts.csv"
+        else:
+            name = f"{period}/forecast_counts.csv"
+            if handoff is None:
+                with ZipFile(root / "handoff/monthly_inputs.zip") as archive:
+                    raw = archive.read(name)
+            else:
+                raw = (Path(handoff) / name).read_bytes()
+            months = pd.period_range(
+                metadata["first_return"], metadata["last_return"], freq="M"
+            ).to_timestamp("M")
+            forecasts = _validate_forecasts(
+                raw, months, name, list(metadata["r2_oos_pct"])
+            )
+            observations = forecasts.groupby("target_date").realized.first()
+            counts = observations.eq(0).to_frame("calendar_gap")
+            calendar_source = "forecast_counts.csv"
         checks = validation(
             pd.read_csv(folder / "coverage_yearly.csv"),
             counts,
@@ -51,10 +70,6 @@ def audit_release(root):
             historical=True,
             original=period == "original",
         )
-        if counts is None:
-            # Only the original observed gap count survives in this publication.
-            archived = _check(CALENDAR, saved.at[CALENDAR, "observed"], 0, 0)
-            checks = pd.concat([checks, pd.DataFrame([archived])], ignore_index=True)
         computed = checks.set_index("check", verify_integrity=True).sort_index()
         try:
             pd.testing.assert_frame_equal(
@@ -84,8 +99,10 @@ def audit_release(root):
             )
         result[period] = {
             "status_counts": statuses,
-            "checks_recomputed_from_exhibits": len(computed) - int(counts is None),
-            "checks_using_archived_observation": [CALENDAR] if counts is None else [],
+            "checks_recomputed_from_exhibits": len(computed) - 1,
+            "calendar_source": calendar_source,
+            "calendar_gaps": int(counts.calendar_gap.sum()),
+            "checks_using_archived_observation": [],
         }
     return result
 

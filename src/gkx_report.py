@@ -10,10 +10,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 from textwrap import dedent
-from zipfile import ZIP_DEFLATED, ZipFile
 
 import nbformat
 import pandas as pd
@@ -23,6 +23,7 @@ from gkx_cost_report import CHARTS as COST_CHARTS
 from gkx_diagnostics import MACRO_MODEL_LABELS, write_macro_importance_chart
 from gkx_exhibits import MODEL_ORDER, _expected_portfolios
 from gkx_panel import MACRO_PREDICTORS
+from gkx_release import V4_EPOCH, write_stable_zip
 
 TABLES = {
     "table_01": (
@@ -479,6 +480,16 @@ def write_report(output, appendix=None):
         ),
         _latex(_update_text(manifest)),
     ]
+    graded_release = (output / "handoff_audit.json").is_file()
+    if graded_release:
+        # pdfTeX can otherwise derive its trailer ID from the working directory.
+        body.insert(1, r"\ifdefined\pdftrailerid\pdftrailerid{}\fi")
+        body.append(_latex(
+            "The submission uses Ivonne Li's v4 estimates for both periods. "
+            "The aggregate rebuild checks the released tables and reconstructs decile "
+            "statistics, drawdowns, turnover and trading costs from the monthly handoff. "
+            "The independent historical refit starts with the licensed stock-month panel."
+        ))
     if "selection_policy" in manifest:
         selection = manifest["selection_policy"]
         body.extend(
@@ -662,6 +673,9 @@ def write_report(output, appendix=None):
     report.write_text("\n\n".join(body) + "\n")
     latex_log = output / "latexmk.log"
     latexmk = shutil.which("latexmk")
+    tex_env = os.environ.copy()
+    if graded_release:
+        tex_env.update(SOURCE_DATE_EPOCH=str(V4_EPOCH), FORCE_SOURCE_DATE="1", TZ="UTC")
     missing_format = False
     if latexmk:
         with latex_log.open("w") as log:
@@ -675,6 +689,7 @@ def write_report(output, appendix=None):
                     report.name,
                 ],
                 cwd=output,
+                env=tex_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=False,
@@ -690,6 +705,7 @@ def write_report(output, appendix=None):
             result = subprocess.run(
                 [tectonic, "-X", "compile", "--keep-logs", report.name],
                 cwd=output,
+                env=tex_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=False,
@@ -711,6 +727,8 @@ def matching_summary(checks):
 def _execute_tour(notebook, staging, filename):
     """Run every cell with the locked interpreter, including on nodes without local TCP."""
     path = staging / filename
+    for index, cell in enumerate(notebook.cells):
+        cell.id = f"cell-{index:03}"
     nbformat.write(notebook, path)
     runner = Path(__file__).resolve().parents[1] / "scripts/team/catalogue.py"
     def run_without_socket():
@@ -725,7 +743,7 @@ def _execute_tour(notebook, staging, filename):
         return path
     try:
         NotebookClient(
-            notebook, timeout=45, kernel_name="python3",
+            notebook, timeout=45, kernel_name="python3", record_timing=False,
             resources={"metadata": {"path": str(staging)}},
         ).execute()
     except (PermissionError, RuntimeError) as exc:
@@ -1144,7 +1162,14 @@ def _catalog_manifest(
     destination.write_text("".join(result), encoding="utf-8")
 
 
-def _chartbook_build(staging, output, command):
+def _chartbook_build(staging, output, command, *, reviewed=False):
+    """Build a catalog and retain the source edition date in a reviewed release."""
+    env = {**os.environ, "CHARTBOOK_TRUST": "all"}
+    if reviewed:
+        env.update(SOURCE_DATE_EPOCH=str(V4_EPOCH), TZ="UTC")
+        # ChartBook derives asset freshness from the staged input file times.
+        for path in staging.iterdir():
+            os.utime(path, (V4_EPOCH, V4_EPOCH))
     subprocess.run(
         [
             command,
@@ -1155,9 +1180,16 @@ def _chartbook_build(staging, output, command):
             "--force-write",
             str(output),
         ],
-        env={**os.environ, "CHARTBOOK_TRUST": "all"},
+        env=env,
         check=True,
     )
+    if reviewed:
+        index_file = output / "index.json"
+        index = json.loads(index_file.read_bytes())
+        index["generated_at"] = datetime.fromtimestamp(V4_EPOCH, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        index_file.write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        # This local Sphinx cache key records the temporary build directory.
+        (output / ".buildinfo").unlink(missing_ok=True)
 
 
 def _chart_html(staging, chart, image_path, caption):
@@ -1180,6 +1212,7 @@ def write_site(output, manifest_path, destination):
     profile = manifest["profile"]
     extension = output / "transaction_costs"
     unified = (extension / "extension_section.tex").is_file()
+    reviewed = (output / "handoff_audit.json").is_file()
     chartbook = Path(sys.executable).with_name(
         "chartbook.exe" if os.name == "nt" else "chartbook"
     )
@@ -1243,15 +1276,15 @@ def write_site(output, manifest_path, destination):
                 encoding="utf-8",
             )
             notebook = _notebook(staging, manifest, period, unified=unified)
-            _chartbook_build(staging, destination / period, chartbook_command)
-            with ZipFile(
-                destination / period / "data_tour.zip", "w", compression=ZIP_DEFLATED
-            ) as bundle:
-                bundle.write(notebook, notebook.name)
-                for name in (*TOUR_INPUTS,*audit_files):
-                    if unified and name == "table_costs.csv":
-                        continue
-                    bundle.write(staging / name, name)
+            _chartbook_build(staging, destination / period, chartbook_command, reviewed=reviewed)
+            names = [
+                name for name in (*TOUR_INPUTS, *audit_files)
+                if not (unified and name == "table_costs.csv")
+            ]
+            write_stable_zip(
+                destination / period / "data_tour.zip",
+                ((name, (staging / name).read_bytes()) for name in [notebook.name, *names]),
+            )
         links.append(
             f'<li><a href="{period}/index.html">{period.title()} period</a> '
             f'· <a href="{period}/data_tour.zip">Download notebook and inputs</a></li>'
@@ -1281,7 +1314,7 @@ def write_site(output, manifest_path, destination):
             )
             notebook = _cost_notebook(staging)
             cost_dest = destination / "transaction_costs"
-            _chartbook_build(staging, cost_dest, chartbook_command)
+            _chartbook_build(staging, cost_dest, chartbook_command, reviewed=reviewed)
             for name in [
                 "run_summary.json",
                 "FINDINGS.md",
@@ -1292,12 +1325,10 @@ def write_site(output, manifest_path, destination):
                 # Keep a plain, stable download path for the generated narrative,
                 # figures, and provenance outside ChartBook's rendered pages.
                 shutil.copyfile(extension / name, cost_dest / name)
-            with ZipFile(
-                cost_dest / "cost_tour.zip", "w", compression=ZIP_DEFLATED
-            ) as bundle:
-                bundle.write(notebook, notebook.name)
-                for name in COST_TOUR_INPUTS:
-                    bundle.write(staging / name, name)
+            write_stable_zip(
+                cost_dest / "cost_tour.zip",
+                ((name, (staging / name).read_bytes()) for name in (notebook.name, *COST_TOUR_INPUTS)),
+            )
         study_link = (
             '<li><a href="transaction_costs/index.html">Transaction costs and economic value</a> '
             '· <a href="transaction_costs/RESULTS.html">Read economic findings</a> '
@@ -1307,6 +1338,17 @@ def write_site(output, manifest_path, destination):
     shutil.copyfile(output / "report.pdf", destination / "report.pdf")
     shutil.copyfile(output / "run_summary.json", destination / "run_summary.json")
     label = f"{manifest['sample']} · {profile} profile"
+    release_files = {}
+    if (output / "handoff_audit.json").is_file():
+        label = "Ivonne Li · v4 historical replication and update"
+        release_files = {
+            "replication_tables.xlsx": "Final replication tables (Excel, both periods)",
+            "handoff_audit.json": "Monthly portfolio reconciliation",
+            "validation_audit.json": "Validation against the paper and data checks",
+        }
+        for filename, title in release_files.items():
+            shutil.copyfile(output / filename, destination / filename)
+            links.append(f'<li><a href="{filename}">{title}</a></li>')
     finding = _update_text(manifest)
     if selected:
         finding = manifest["selection_policy"]["description"] + " " + finding
@@ -1318,6 +1360,7 @@ def write_site(output, manifest_path, destination):
             for period in manifest["periods"]
         )
         + "- [LaTeX report](report.pdf)\n"
+        + "".join(f"- [{title}]({filename})\n" for filename, title in release_files.items())
         + "- [Sources and methods](run_summary.json)\n"
         + (
             "- [Transaction costs and economic value](transaction_costs/index.html)\n"

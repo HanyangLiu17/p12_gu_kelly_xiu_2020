@@ -174,6 +174,7 @@ def run(
     *,
     publication=None,
     assembled=None,
+    reviewed_handoff=None,
     fixture=False,
     cost_grid=DEFAULT_COST_GRID,
 ):
@@ -181,6 +182,8 @@ def run(
     output = Path(output)
     if (publication is None) == (assembled is None):
         raise ValueError("Supply exactly one of publication or assembled run")
+    if reviewed_handoff is not None and publication is None:
+        raise ValueError("A reviewed handoff requires its reference publication")
     grid = parse_cost_grid(cost_grid)
     if publication is not None:
         source_path = Path(publication).resolve()
@@ -194,6 +197,12 @@ def run(
         frame, metadata = load_cost_baseline(
             publication / "transaction_cost_inputs", publication=publication
         )
+        if reviewed_handoff is not None:
+            rebuilt, evidence = baseline_from_run(reviewed_handoff, source_ref=metadata["source_ref"])
+            if evidence["input_sha256"] != metadata["input_sha256"]:
+                raise ValueError("Replayed monthly handoff differs from the reviewed source")
+            pd.testing.assert_frame_equal(rebuilt, frame, check_dtype=False, rtol=1e-12, atol=1e-12)
+            frame = rebuilt
         if metadata["committed_end_return"] != config("END_DATE").strftime("%Y-%m"):
             raise ValueError(
                 "The reviewed baseline does not cover the committed END_DATE; rebuild and review the historical inputs"
