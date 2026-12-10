@@ -34,6 +34,9 @@ out-of-sample evaluation beginning in 1987. Do not randomly shuffle time periods
 
 ## Extension: Transaction costs and the economic value of machine learning
 
+The first [average trading cost estimates](extension/average_costs/RESULTS.md)
+use the published v1 Table 8 aggregates.
+
 **Status: team-selected proposal; instructor agreement and implementation pending.**
 
 ### Research question
