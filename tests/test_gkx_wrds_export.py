@@ -153,3 +153,65 @@ def test_resumable_export_recovers_from_connection_drop(tmp_path):
     )
     assert receipt2["rows"] == 2
     assert len(calls) == 3
+
+
+def test_interactive_login_prompts_only_for_missing_credentials(monkeypatch):
+    """A passfile is tried first and a manually entered login is reused on reconnect."""
+    from unittest.mock import Mock, call
+
+    import psycopg2
+
+    connection = Mock()
+    driver = Mock(OperationalError=psycopg2.OperationalError)
+    driver.connect.side_effect = [
+        psycopg2.OperationalError("fe_sendauth: no password supplied"),
+        connection,
+        connection,
+    ]
+    monkeypatch.setattr(exporter.sys.stdin, "isatty", lambda: True)
+    username = Mock(return_value="instructor")
+    password = Mock(return_value="test-only")
+    monkeypatch.setattr("builtins.input", username)
+    monkeypatch.setattr(exporter.getpass, "getpass", password)
+    connect = exporter.wrds_connector({}.get, driver)
+    connect()
+    connect()
+    assert driver.connect.call_args_list[0].kwargs["user"] == "instructor"
+    assert "password" not in driver.connect.call_args_list[0].kwargs
+    assert [c.kwargs["password"] for c in driver.connect.call_args_list[1:]] == [
+        "test-only"
+    ] * 2
+    assert username.call_count == password.call_count == 1
+    assert connection.set_session.call_args_list == [
+        call(readonly=True),
+        call(readonly=True),
+    ]
+
+
+def test_batch_login_and_connection_errors_do_not_prompt(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    import psycopg2
+
+    monkeypatch.setattr(exporter.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(
+        exporter.getpass, "getpass", lambda *_: pytest.fail("unexpected prompt")
+    )
+    driver = Mock(OperationalError=psycopg2.OperationalError)
+    with pytest.raises(SystemExit, match="WRDS_USERNAME"):
+        exporter.wrds_connector({}.get, driver)
+    options = {"WRDS_USERNAME": "teacher", "PGPASSFILE": str(tmp_path / "private")}
+    connect = exporter.wrds_connector(options.get, driver)
+    connect()
+    assert driver.connect.call_args.kwargs["passfile"] == options["PGPASSFILE"]
+    assert "password" not in driver.connect.call_args.kwargs
+    driver.connect.side_effect = psycopg2.OperationalError("no password supplied")
+    with pytest.raises(SystemExit, match="password file"):
+        connect()
+    driver.connect.side_effect = psycopg2.OperationalError("connection timed out")
+    with pytest.raises(psycopg2.OperationalError, match="timed out"):
+        connect()
+    options["WRDS_PASSWORD"] = "configured-test-value"
+    driver.connect.side_effect = None
+    exporter.wrds_connector(options.get, driver)()
+    assert driver.connect.call_args.kwargs["password"] == "configured-test-value"

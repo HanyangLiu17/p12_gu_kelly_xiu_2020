@@ -15,7 +15,9 @@
 # Secrets saved in environment files
 .env*
 # Allow example environment file
-!.env.example*
+!.env.example
+.pgpass
+pgpass.conf
 
 # Other
 temp*.csv
@@ -259,3 +261,10 @@ src/z_scratch_pipeline_template.ipynb
 *.p12
 
 /.doit-db-*.sqlite
+
+# Independent local experiments and Midway private state in nested checkouts.
+**/_data/
+**/_output/
+**/.doit-db-*.sqlite*
+
+!replications/jerry/pytest.ini

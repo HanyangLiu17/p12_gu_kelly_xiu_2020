@@ -1,7 +1,10 @@
 """Run the FINM 32800 study in PyDoit with an offline default."""
 
 import hashlib
+import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -125,11 +128,7 @@ EXHIBIT_PATHS = [
 DOIT_CONFIG = {
     "backend": "sqlite3",
     "dep_file": str(ROOT / f".doit-db-{MODE}.sqlite"),
-    "default_tasks": (
-        ["tests", "study_costs", "transaction_costs"]
-        if MODE == "fixture"
-        else ["tests", "study_costs"]
-    ),
+    "default_tasks": ["tests", "jerry_tests", "review_site", "reproduce"] if MODE == "fixture" else ["reproduce"],
 }
 
 
@@ -486,6 +485,35 @@ def task_site():
     }
 
 
+def task_refit_reviewed():
+    """Independently refit the two-period historical appendix and compare with the release."""
+    from gkx_reference import refit_reference
+
+    output = Path(
+        get_var("reference_output", config("OUTPUT_DIR") / "gkx-reference-refit")
+    )
+    return {
+        "actions": [
+            (
+                refit_reference,
+                [
+                    COST_PUBLICATION,
+                    output,
+                    SNAPSHOT,
+                    PUBLIC,
+                    PREPARED,
+                    DEVICE,
+                    JOBS,
+                    COST_BPS,
+                ],
+            )
+        ],
+        "uptodate": [False],
+        "verbosity": 2,
+        "io": {"capture": False},
+    }
+
+
 def task_review_report():
     """Build the real-data PDF from reviewed aggregates; do not launch historical fitting."""
     destination = Path(get_var("review_output", config("OUTPUT_DIR") / "gkx-reviewed"))
@@ -499,6 +527,10 @@ def task_review_report():
         + _cost_sources()
         + [
             str(SRC / "gkx_review.py"),
+            str(SRC / "gkx_reference.py"),
+            str(SRC / "gkx_diagnostics.py"),
+            str(SRC / "gkx_panel.py"),
+            str(ROOT / "data_manual/gkx/published_cells.csv"),
             str(SRC / "gkx_report.py"),
             str(SRC / "gkx_site_publication.py"),
             *[
@@ -510,6 +542,7 @@ def task_review_report():
         ],
         "targets": [
             str(destination / "report.pdf"),
+            str(destination / "validation_audit.json"),
             *_cost_targets(destination / "transaction_costs"),
         ],
         "uptodate": [config_changed({"fee_grid": COST_BPS})],
@@ -558,3 +591,404 @@ def task_verify_replication():
         "task_dep": ["study"],
         "verbosity": 2,
     }
+
+
+# Each engine runs in a separate process so its settings and serialized model names resolve independently.
+JERRY = ROOT / "replications" / "jerry"
+TEAM = ROOT / "scripts" / "team"
+TEAM_OUT = Path(
+    get_var("team_output", config("OUTPUT_DIR") / ("team-" + MODE))
+).resolve()
+JERRY_WORK = Path(
+    get_var("jerry_work", config("OUTPUT_DIR") / "jerry-fixture-run")
+).resolve()
+JERRY_RUN = get_var("jerry_run")
+JERRY_REPAIR = get_var("jerry_repair")
+JERRY_FINAL = Path(
+    get_var("jerry_final", config("OUTPUT_DIR") / "jerry-final")
+).resolve()
+JERRY_TABLES = get_var("jerry_tables")
+IVONNE_RESULTS = Path(get_var("ivonne_results", ROOT / "publication/p12")).resolve()
+
+
+def jerry_python():
+    """Use the course lock and add only Jerry's pinned PDF and WRDS drivers."""
+    if all(importlib.util.find_spec(n) for n in ("pypdf", "psycopg")):
+        return [sys.executable]
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RuntimeError(
+            "Install scripts/team/jerry-requirements.txt or run this project with uv."
+        )
+    return [
+        uv,
+        "run",
+        "--locked",
+        "--project",
+        str(ROOT),
+        "--with-requirements",
+        str(TEAM / "jerry-requirements.txt"),
+        "python",
+    ]
+
+
+def task_jerry_tests():
+    """Run Jerry's research and Midway scheduler tests with his own import paths."""
+
+    def run_tests():
+        subprocess.run([*jerry_python(), "-m", "pytest", "-q"], cwd=JERRY, check=True)
+
+    return {"actions": [run_tests], "verbosity": 2}
+
+
+def task_jerry_study():
+    """Fit the Jerry fixture or render verified original and update campaign results."""
+    if MODE == "fixture":
+
+        def run_fixture():
+            subprocess.run(
+                [
+                    *jerry_python(),
+                    str(JERRY / "src/run_gkx.py"),
+                    "run",
+                    "--data",
+                    "debug",
+                    "--root",
+                    str(JERRY_WORK),
+                ],
+                check=True,
+            )
+
+            subprocess.run(
+                [*jerry_python(), str(TEAM / "fixture_replay.py"), str(JERRY_WORK)],
+                check=True,
+            )
+
+        action = run_fixture
+    elif JERRY_RUN and JERRY_REPAIR:
+
+        def assemble():
+            python = (Path(JERRY_RUN) / "python.path").read_text().strip()
+            subprocess.run(
+                [
+                    python,
+                    str(TEAM / "verify_fit.py"),
+                    JERRY_RUN,
+                    JERRY_REPAIR,
+                    "--repair",
+                    JERRY_REPAIR,
+                    "--fresh",
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    python,
+                    str(TEAM / "finalize_jerry.py"),
+                    JERRY_RUN,
+                    JERRY_REPAIR,
+                    str(JERRY_FINAL),
+                ],
+                check=True,
+            )
+
+        action = assemble
+    else:
+        return {"actions": [(require_jerry_inputs,)], "verbosity": 2}
+    # The scientific runners reuse their signed inputs and checkpoints.
+    return {"actions": [action], "verbosity": 2}
+
+
+def require_jerry_inputs():
+    raise ValueError(
+        "Set jerry_run=... and jerry_repair=... to assemble the reviewed Midway campaign. See replications/jerry/README.md for submission and replay."
+    )
+
+
+def task_team_study():
+    """Run both independent studies and collect their separate exhibits under team_output."""
+    source = (
+        JERRY_WORK / "_output/debug/midway/exhibits"
+        if MODE == "fixture"
+        else JERRY_FINAL
+    )
+    return {
+        "task_dep": ["study_costs", "jerry_study"],
+        "actions": [
+            [
+                sys.executable,
+                str(TEAM / "collect.py"),
+                "--ivonne",
+                str(OUTPUT),
+                "--jerry",
+                str(source),
+                "--costs",
+                str(OUTPUT / "transaction_costs"),
+                "--output",
+                str(TEAM_OUT),
+            ]
+        ],
+        "verbosity": 2,
+    }
+
+
+def task_team_collect():
+    """Collect the staged historical results and a Jerry tables.zip without retraining."""
+
+    def collect_review():
+        if not JERRY_TABLES:
+            raise ValueError(
+                "Supply jerry_tables=/path/to/tables.zip or a final Jerry result directory"
+            )
+        import subprocess
+
+        args = [
+            sys.executable,
+            str(TEAM / "collect.py"),
+            "--ivonne",
+            str(IVONNE_RESULTS),
+            "--jerry",
+            JERRY_TABLES,
+            "--costs",
+            str(COST_OUTPUT.resolve()),
+            "--output",
+            str(
+                Path(
+                    get_var("team_output", config("OUTPUT_DIR") / "team-review")
+                ).resolve()
+            ),
+        ]
+        for flag, name in [("--handoff", "handoff"), ("--status", "jerry_status")]:
+            if get_var(name):
+                args.extend([flag, get_var(name)])
+        subprocess.run(args, check=True)
+
+    return {
+        "actions": [collect_review],
+        "task_dep": ["transaction_costs"],
+        "verbosity": 2,
+    }
+
+
+def task_team_report():
+    """Build one historical LaTeX paper with the extension and the independent comparison."""
+
+    def build():
+        sys.path.insert(0, str(TEAM))
+        from report import render
+
+        team = Path(
+            get_var("team_output", config("OUTPUT_DIR") / "team-review")
+        ).resolve()
+        dest = Path(
+            get_var("team_report_dir", config("OUTPUT_DIR") / "team-report")
+        ).resolve()
+        render(team, IVONNE_RESULTS, dest, COST_BPS)
+
+    return {"task_dep": ["team_collect"], "actions": [build], "verbosity": 2}
+
+
+def task_jerry_ridge():
+    """Compare two ridge specifications on one Jerry holdout, outside the paper's model grid."""
+
+    def compare_models():
+        script = ROOT / "extension/jerry_ridge/compare.py"
+        destination = Path(
+            get_var("ridge_output", config("OUTPUT_DIR") / "jerry-ridge")
+        ).resolve()
+        if MODE == "fixture":
+            cmd = [*jerry_python(), str(script), "--fixture-root", str(JERRY_WORK)]
+        else:
+            year = get_var("ridge_year")
+            if not JERRY_RUN or not year:
+                raise ValueError(
+                    "Set jerry_run and ridge_year for this historical extension"
+                )
+            python = (Path(JERRY_RUN) / "python.path").read_text().strip()
+            cmd = [python, str(script), "--run", JERRY_RUN, "--year", str(year)]
+            if JERRY_REPAIR:
+                cmd.extend(["--repair", JERRY_REPAIR])
+        subprocess.run([*cmd, "--output", str(destination)], check=True)
+
+    return {
+        "task_dep": ["jerry_study"] if MODE == "fixture" else [],
+        "actions": [compare_models],
+        "verbosity": 2,
+    }
+
+
+def task_team_site():
+    """Execute the combined data tour and render the historical ChartBook locally."""
+
+    def render():
+        team = Path(
+            get_var("team_output", config("OUTPUT_DIR") / "team-review")
+        ).resolve()
+        site = Path(
+            get_var("team_site_dir", config("OUTPUT_DIR") / "team-site")
+        ).resolve()
+        subprocess.run(
+            [sys.executable, str(TEAM / "catalogue.py"), "data_tour.ipynb"],
+            cwd=team,
+            check=True,
+        )
+        subprocess.run(
+            [
+                "chartbook",
+                "docs",
+                "build",
+                "--strict",
+                "-f",
+                "--project-dir",
+                str(team),
+                str(site),
+            ],
+            check=True,
+        )
+
+    return {"task_dep": ["team_collect"], "actions": [render], "verbosity": 2}
+
+
+def _unified_command(step):
+    """Translate PyDoit variables into a portable local or Slurm run."""
+    work = Path(
+        get_var("unified_output", config("OUTPUT_DIR") / f"unified-{MODE}")
+    ).resolve()
+    args = [
+        sys.executable,
+        "-u",
+        str(SRC / "gkx_unified.py"),
+        step,
+        "--output",
+        str(work),
+        "--snapshot",
+        str(SNAPSHOT),
+        "--public",
+        str(PUBLIC),
+        "--end",
+        END,
+        "--profile",
+        get_var("profile", "appendix"),
+        "--device",
+        DEVICE,
+        "--jobs",
+        JOBS,
+        "--policy",
+        get_var("policy", "paper"),
+        "--action",
+        get_var("action", "train"),
+        "--backend",
+        get_var("backend", "local"),
+        "--timeout",
+        get_var("worker_timeout", "0"),
+        "--parallel",
+        get_var("parallel", "1"),
+        "--cost-bps",
+        COST_BPS,
+    ]
+    if MODE == "fixture":
+        args.append("--fixture")
+    for k in (
+        "prepared",
+        "jerry_source",
+        "ivonne_source",
+        "annual_targets",
+        "slurm_account",
+        "slurm_partition",
+        "walltime",
+        "slurm_memory",
+        "slurm_gres",
+    ):
+        machine_setting = {"slurm_account": "MIDWAY_ACCOUNT", "slurm_partition": "MIDWAY_PARTITION"}.get(k)
+        val = get_var(k) or (config(machine_setting) if machine_setting and get_var("backend") == "slurm" else None)
+        if val:
+            args.extend(["--" + k.replace("_", "-"), str(val)])
+    # The plan path includes user parameters so simultaneous choices never overwrite one another.
+    plan_key = hashlib.sha256(json.dumps(args[4:]).encode()).hexdigest()[:18]
+    return [*args, "--plan-record", str(work / "requests" / (plan_key + ".json"))]
+
+
+def task_unified_data():
+    """Pull or reuse one canonical panel, verify its checksums and register the run."""
+    return {"actions": [_unified_command("data")], "uptodate": [False], "verbosity": 2, "io": {"capture": False}}
+
+
+def task_unified_fit():
+    """Fit both candidates on the common panel or accept transported checkpoints."""
+    return {
+        "actions": [_unified_command("fit")],
+        "task_dep": ["unified_data"],
+        "uptodate": [False],
+        "verbosity": 2,
+    }
+
+
+def task_reproduce():
+    """Select complete model-years, run the cost extension, compile LaTeX and build ChartBook."""
+    return {
+        "actions": [_unified_command("publish")],
+        "task_dep": ["unified_fit"],
+        "uptodate": [False],
+        "verbosity": 2,
+    }
+
+
+def task_stage_selected_publication():
+    """Stage the complete historical aggregate report inputs for optional Pages review."""
+    source_dir = Path(
+        get_var("unified_output", config("OUTPUT_DIR") / "unified-historical")
+    )
+    target = Path(
+        get_var("publication_output", config("OUTPUT_DIR") / "selected-publication")
+    )
+
+    def stage():
+        from tempfile import TemporaryDirectory
+        from gkx_transaction_costs import OUTPUT_FILES
+        from gkx_unified_data import digest, load
+
+        source = Path(load(source_dir / "current.json")["results"])
+        meta = load(source / "run_summary.json")
+        if (
+            not meta.get("historical", True)
+            or "update" not in meta["periods"]
+            or "selection_policy" not in meta
+        ):
+            raise ValueError(
+                "This Pages target requires a complete selected historical study and update"
+            )
+        verified = load(source / "complete.json")
+        required = [
+            "run_summary.json",
+            "model_year_selection.csv",
+            "candidates.csv",
+            "comparison_to_paper.csv",
+            "stock_history_benchmark.csv",
+        ]
+        required.extend(
+            f"{period}/{name}" for period in meta["periods"] for name in REPORT_INPUTS
+        )
+        required.extend("transaction_costs/" + n for n in OUTPUT_FILES)
+        # Build a new staging directory so an incomplete export cannot become a release.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            if all(
+                (target / n).is_file() and digest(target / n) == digest(source / n)
+                for n in required
+            ):
+                print(f"Reused {target}")
+                return
+            raise FileExistsError(f"Choose a new publication_output or review {target}")
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            ready = Path(tmp) / "publication"
+            ready.mkdir()
+            for name in required:
+                item = source / name
+                if name in verified and digest(item) != verified[name]:
+                    raise ValueError(f"Selected output checksum mismatch: {name}")
+                (ready / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(item, ready / name)
+            ready.rename(target)
+        print(target)
+
+    return {"actions": [stage], "verbosity": 2, "uptodate": [False]}

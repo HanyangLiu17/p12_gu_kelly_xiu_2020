@@ -6,8 +6,11 @@ import hashlib
 import json
 import re
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
+from http.client import IncompleteRead
 from pathlib import Path
 
 import numpy as np
@@ -51,16 +54,110 @@ def _download(url, target):
     request = urllib.request.Request(
         url, headers={"User-Agent": "FINM32800 P12 research pipeline"}
     )
-    with urllib.request.urlopen(request, timeout=45) as response:
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temporary:
-            path = Path(temporary.name)
-            try:
+    path = None
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+                path = Path(tmp.name)
                 while chunk := response.read(1024 * 1024):
-                    temporary.write(chunk)
-                temporary.flush()
-                path.replace(target)
-            finally:
-                path.unlink(missing_ok=True)
+                    tmp.write(chunk)
+        path.replace(target)
+    finally:
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+BLS_ALL_ITEMS = "https://download.bls.gov/pub/time.series/cu/cu.data.1.AllItems"
+PUBLICATION = Path(__file__).resolve().parents[1] / "publication/p12"
+DOWNLOAD_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead)
+
+
+def _public_file(name, url, path):
+    """Return the actual source of the atomically downloaded or recovered series."""
+    for attempt in range(2):
+        try:
+            _download(url, path)
+            return {"url": url}
+        except DOWNLOAD_ERRORS as exc:
+            if attempt == 0:
+                time.sleep(1)
+            elif name not in {"recession.csv", "cpi.csv"}:
+                raise RuntimeError(
+                    f"Could not download {name} from {url}. Retry with the same public directory."
+                ) from exc
+    with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
+        stage = Path(temporary)
+        if name == "cpi.csv":
+            _download(BLS_ALL_ITEMS, stage / "bls.txt")
+            data = pd.read_csv(
+                stage / "bls.txt",
+                sep=r"\s+",
+                na_values=["-"],
+                usecols=["series_id", "year", "period", "value"],
+            )
+            data = data.loc[
+                data.series_id.eq("CUUR0000SA0")
+                & data.period.str.fullmatch(r"M(0[1-9]|1[0-2])")
+            ]
+            dates = pd.to_datetime(
+                data.year.astype(str) + data.period.str[1:], format="%Y%m"
+            )
+            series = pd.Series(
+                pd.to_numeric(data.value).to_numpy(),
+                index=dates,
+                name="CPIAUCNS",
+            ).sort_index()
+            if (
+                series.empty
+                or series.index.has_duplicates
+                or not series.notna().any()
+                or not series.dropna().gt(0).all()
+            ):
+                raise ValueError("Invalid monthly CPI-U observations in the BLS source")
+            provenance = {
+                "url": BLS_ALL_ITEMS,
+                "series": "CUUR0000SA0",
+                "requested_url": url,
+            }
+        else:
+            # Only the public shading flag is read. No returns or fitted values enter the refit.
+            paths = [
+                PUBLICATION / period / "figure_09.csv"
+                for period in ("original", "update")
+            ]
+            frames = [
+                pd.read_csv(p, usecols=["target_date", "recession"]) for p in paths
+            ]
+            flags = pd.concat(frames, ignore_index=True)
+            flags["month"] = pd.to_datetime(flags.target_date).dt.to_period("M")
+            grouped = flags.groupby("month").recession
+            series = grouped.first().rename("USREC")
+            cutoff = json.loads((PUBLICATION / "run_summary.json").read_text())[
+                "committed_end_return"
+            ]
+            if (
+                not flags.recession.isin([0, 1]).all()
+                or not grouped.nunique().eq(1).all()
+                or not series.index.equals(pd.period_range("1987-01", cutoff, freq="M"))
+            ):
+                raise ValueError(
+                    "The released recession flags are incomplete or inconsistent"
+                )
+            series.index = series.index.to_timestamp()
+            provenance = {
+                "source": "Released Figure 9 USREC shading flags",
+                "requested_url": url,
+                "first_month": "1987-01",
+                "last_month": cutoff,
+            }
+        output = stage / name
+        series.rename_axis("observation_date").to_csv(output)
+        output.replace(path)
+    print(
+        f"Recovered {name} from {provenance.get('url', provenance.get('source'))}",
+        flush=True,
+    )
+    return provenance
 
 
 def _dated(frame, column="date", fmt=None):
@@ -168,15 +265,29 @@ def fetch_public(directory, *, refresh=False):
     """Cache public files, output SHA-256s, and report coverage without authenticating."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    receipts = {}
+    record = directory / "download_receipts.json"
+    old_manifest = directory / "manifest.json"
+    receipts = (
+        json.loads(record.read_text())
+        if record.is_file()
+        else json.loads(old_manifest.read_text()).get("sources", {})
+        if old_manifest.is_file()
+        else {}
+    )
     for name, url in PUBLIC_SOURCES.items():
         path = directory / name
         if refresh or not path.exists():
-            _download(url, path)
-        receipts[name] = {
-            "url": url,
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        }
+            source = _public_file(name, url, path)
+        else:
+            source = receipts.get(name, {})
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if not source or ("sha256" in source and source["sha256"] != digest):
+            source = {"source": "Existing local public input", "requested_url": url}
+        receipts[name] = {**source, "sha256": digest}
+        with tempfile.TemporaryDirectory(dir=directory) as temp:
+            staged = Path(temp) / "receipt.json"
+            staged.write_text(json.dumps(receipts, indent=2) + "\n", encoding="utf-8")
+            staged.replace(record)
     monthly, cpi = read_public(directory)
     monthly.to_parquet(directory / "monthly.parquet", index=False)
     cpi.to_parquet(directory / "cpi.parquet", index=False)

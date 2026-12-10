@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GKX Replication Terminal</title>
+<style>
+:root{font:15px/1.55 "Inter","Segoe UI",sans-serif;color:#182b3c;background:#f3f5f6}
+*{box-sizing:border-box}body{margin:0}header{background:#163249;color:#fff;padding:19px max(5vw,24px);display:flex;align-items:center;justify-content:space-between}h1{font-size:23px;font-weight:600;letter-spacing:.02em;margin:0}header small{color:#bed6dd}
+main{max-width:1280px;margin:auto;padding:22px}.layout{display:grid;grid-template-columns:minmax(290px,360px) minmax(0,1fr);gap:18px;align-items:start}
+section{background:white;border:1px solid #d6dfe3;border-radius:6px;padding:20px;min-width:0;margin-bottom:17px}h2{font-size:18px;margin:0 0 14px}p{margin:8px 0}.quiet,small{color:#526672;font-size:13px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:13px;font-weight:600;margin:8px 0 4px}select,input,textarea{width:100%;font:inherit;color:inherit;padding:7px;border:1px solid #acbdc6;border-radius:3px;background:white}textarea{min-height:110px;font:13px/1.5 Consolas,monospace}button{cursor:pointer;background:#086c69;color:#fff;border:0;border-radius:3px;padding:8px 16px;font:600 14px/1.5 inherit}button:disabled{cursor:wait;opacity:.6}.secondary{background:#e4eff0;color:#174d55}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0 0}.toolbar span{font-size:13px}
+.models{display:flex;flex-wrap:wrap;gap:3px 9px}.models label{font-size:13px;font-weight:400}.models input{width:auto;margin-right:3px}details{margin:12px 0}summary{cursor:pointer;color:#174d55;font-weight:600}table{width:100%;border-collapse:collapse;margin-bottom:10px;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:5px 8px;border-bottom:1px solid #dfe6eb}pre{background:#122b39;color:#d9e8ed;font:12px/1.6 Consolas,monospace;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;margin:9px 0 0}
+a{color:#006664;text-underline-offset:3px}.paths{overflow-wrap:anywhere;padding-left:20px;max-height:320px;overflow:auto}.paths li{margin:4px 0}
+#notice[role=alert]{color:#9d303a}.fitSummary{font-variant-numeric:tabular-nums}#data pre{background:#f0f4f5;color:#203541}#history{margin:0 0 6px}code{font:12px Consolas,monospace}
+@media(max-width:790px){.layout{grid-template-columns:1fr}main{padding:12px}section{padding:15px}header{padding:14px 16px}}
+</style>
+<header><h1>GKX Replication Terminal</h1><small>FINM 32800 · P12</small></header>
+<main><div class="layout">
+<div><section><h2>Start an experiment</h2>
+<form id="launch">
+<label for="action">Task</label><select id="action">
+<option value="run">Prepare data, train models and build exhibits</option><option value="prepare">Prepare data only</option><option value="train">Train selected models and years</option><option value="replay">Predict with saved models</option><option value="report">Build exhibits from existing results</option></select>
+<div class="pair"><div><label for="dataMode">Data source</label><select id="dataMode"><option value="debug">Synthetic data</option><option value="real">Prepared historical data</option></select></div><div><label for="profile">Training budget</label><select id="profile"><option value="midway">Midway (reduced)</option><option value="strict">Strict replication</option></select></div></div>
+<p class="quiet" id="modeNote"></p>
+<div class="pair"><div><label for="year">Forecast year</label><input id="year" type="number" min="1900" max="2200" placeholder="All years"></div><div><label for="device">Neural network device</label><select id="device"><option value="cpu">CPU</option><option value="auto">Auto-select</option><option value="cuda">CUDA</option></select></div></div>
+<details><summary>Models and hyperparameters</summary>
+<p class="quiet">Leave the selections empty to run all models with the default grid for this budget. To try one model first, choose the training task.</p>
+<div class="models" id="models"></div>
+<label for="gridModel">Choose a model to load and edit its first candidate</label><div class="pair"><select id="gridModel"></select><button class="secondary" type="button" id="example">Load first candidate</button></div>
+<label for="grid">Candidate parameters (JSON)</label><textarea id="grid" placeholder="{}" spellcheck="false"></textarea>
+<label for="costBps">Cost per dollar traded (basis points, comma-separated)</label><input id="costBps" value="0,5,10,25,50">
+</details>
+<div class="toolbar"><button id="start">Start run</button><span id="notice" role="status"></span></div>
+</form></section>
+<section><h2>Data snapshots</h2><div id="data"></div></section></div>
+<div><section><h2>Run progress and logs</h2><select id="history" aria-label="Select a past run"></select><p class="quiet" id="jobInfo"></p><pre id="log">Waiting for the first run.</pre></section>
+<section><h2>Exhibits and model parameters</h2><p class="quiet fitSummary" id="counts"></p><label for="filter">Filter by exhibit number, model or year</label><input id="filter" type="search" placeholder="e.g. 03, NN3 or fit.json"><ul id="results" class="paths"></ul></section>
+</div></div></main>
+<script>
+const el=id=>document.getElementById(id);
+const text=(tag,content)=>{const node=document.createElement(tag);node.textContent=content;return node};
+const api=async(path,options)=>{const r=await fetch(path,options);if(!r.ok)throw Error("Request failed (HTTP "+r.status+")");return r.json()};
+const labels={running:"Running",finished:"Completed",failed:"Failed",detached:"Original terminal disconnected"}, actions={run:"Full pipeline",prepare:"Prepare data",train:"Train models",replay:"Recompute predictions",report:"Build exhibits"};
+let files=[], lastStatus="", preferred=null, lastCatalog=0, lastData=null, polling=false;
+function notice(s,isError=false){el("notice").textContent=s;el("notice").setAttribute("role",isError?"alert":"status")}
+function note(){el("modeNote").textContent=el("dataMode").value==="debug"?"Uses a small synthetic stock-month panel and a reduced training budget. Runs without a WRDS login.":"Prepare the historical data snapshot locally from the command line first."}
+function renderFiles(){
+  const query=el("filter").value.trim().toLowerCase(), list=el("results");list.replaceChildren();
+  const matches=files.filter(f=>f.toLowerCase().includes(query)), selected=matches.slice(0,150);
+  el("counts").textContent="Annual fit records ("+files.filter(f=>f.endsWith("fit.json")).length+") · Matching files ("+matches.length+")";
+  selected.forEach(f=>{const row=document.createElement("li"), a=text("a",f);a.href="/result/"+f.split("/").map(encodeURIComponent).join("/");a.target="_blank";a.rel="noopener";row.append(a);list.append(row)});
+  if(!selected.length)list.append(text("li",query?"No files match this filter.":"Results will appear here after training or exhibit generation."));
+  if(matches.length>selected.length)list.append(text("li","Showing the first 150 matches. Refine the filter to narrow the list."));
+}
+async function catalog(){
+  const c=await api("/api/catalog");files=c.artifacts;renderFiles();
+  const version=c.data.map(s=>s.data+s.manifest.created_utc).join();
+  if(version===lastData)return;
+  lastData=version;const view=el("data");view.replaceChildren();
+  if(!c.data.length)view.append(text("p","After data preparation, this panel shows the rows, columns, size and source of each local file."));
+  for(const src of c.data){
+    view.append(text("strong",src.data==="debug"?"Synthetic data":"Historical data"));
+    const t=document.createElement("table"), heading=document.createElement("tr");
+    ["File","Rows","Columns","MB"].forEach(v=>heading.append(text("th",v)));t.append(heading);
+    src.tables.forEach(f=>{const row=document.createElement("tr");[f.name,f.rows.toLocaleString(),f.columns,f.mb].forEach(v=>row.append(text("td",v)));t.append(row)});view.append(t);
+    const coverage=document.createElement("details"), picker=document.createElement("select"), output=text("p","");
+    coverage.append(text("summary","Raw observation coverage by characteristic"),picker,output);picker.setAttribute("aria-label","Select a characteristic");
+    Object.keys(src.coverage).forEach(name=>picker.append(new Option(name,name)));picker.onchange=()=>{const rates=src.coverage[picker.value];if(rates)output.textContent=(rates[0]*100).toFixed(1)+"% of all stock-months · "+(rates[1]*100).toFixed(1)+"% of stocks in "+src.last};picker.onchange();view.append(coverage);
+    const more=document.createElement("details");more.append(text("summary","Source, dates and version"),text("pre",JSON.stringify(src.manifest,null,2)));view.append(more);
+  }
+}
+async function refresh(){
+  if(polling)return;polling=true;
+  try{
+    const h=el("history"), s=await api("/api/status"+(preferred?"?job="+encodeURIComponent(preferred):""));
+    h.replaceChildren();if(!s.jobs.length)h.append(new Option("No runs started from this terminal",""));
+    s.jobs.forEach(j=>h.append(new Option(j.id+" · "+actions[j.action]+" · "+labels[j.state],j.id)));
+    if(preferred&&s.jobs.some(j=>j.id===preferred))h.value=preferred;
+    const item=s.jobs.find(j=>j.id===h.value);el("jobInfo").textContent=item?[item.data,item.profile,item.year||"All years",(item.models||[]).join(", ")||"All models","Started "+item.started,item.exit!=null?"Exit code "+item.exit:""].filter(Boolean).join(" · "):"";
+    el("start").disabled=!!s.active;
+    const log=el("log"), nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.textContent=s.log||"No log output yet.";if(nearEnd)log.scrollTop=log.scrollHeight;
+    const key=s.jobs.map(j=>j.id+j.state).join();if(key!==lastStatus||Date.now()-lastCatalog>10000){await catalog();lastCatalog=Date.now();lastStatus=key}
+  }catch(e){notice(e.message,true)}finally{polling=false}
+}
+el("history").onchange=()=>{preferred=el("history").value;refresh()};
+el("filter").oninput=renderFiles;el("dataMode").onchange=note;
+el("example").onclick=async()=>{try{const model=el("gridModel").value, payload=JSON.parse(el("grid").value||"{}");const q=new URLSearchParams({model,profile:el("profile").value,data:el("dataMode").value});const candidates=await api("/api/grid?"+q);payload[model]=candidates.slice(0,1);el("grid").value=JSON.stringify(payload,null,2);notice("Loaded candidate 1 of "+candidates.length+". Clear the field to run the default grid.")}catch(e){notice(e.message,true)}};
+el("launch").onsubmit=async event=>{
+  event.preventDefault();try{
+    const models=Array.from(el("models").querySelectorAll(":checked"),n=>n.value);
+    const body={action:el("action").value,data:el("dataMode").value,profile:el("profile").value,device:el("device").value,models,year:el("year").value?Number(el("year").value):null,grid:JSON.parse(el("grid").value||"{}"),cost_bps:el("costBps").value};
+    const r=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(r.error)throw Error(r.error);
+    preferred=r.id;notice("Run started.");await refresh();
+  }catch(e){notice(e.message,true)}
+};
+async function init(){try{
+  note();const models=await api("/api/models");
+  for(const m of models){el("gridModel").append(new Option(m,m));const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.value=m;label.append(check,document.createTextNode(m));el("models").append(label)}
+  await refresh();setInterval(refresh,2000);
+}catch(e){notice(e.message,true)}}
+init();
+</script>
+</html>

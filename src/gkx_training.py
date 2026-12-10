@@ -302,10 +302,14 @@ def _forecast_coverage(forecasts, counts, months):
     return coverage
 
 
-def assemble_checkpoints(prepared, output, profile):
+def assemble_checkpoints(prepared, output, profile, *, paths=None, provenance=None):
     """Require every model and year before writing the original and update exhibits."""
     manifest, run_dir, versions = _run(prepared, output, profile)
-    paths = _paths_by_year(run_dir, _expected_years(manifest))
+    if paths is None:
+        paths = _paths_by_year(run_dir, _expected_years(manifest))
+    if provenance is not None:
+        versions = provenance
+        manifest = {**manifest, "selection_policy": provenance}
     missing = _missing(paths)
     if missing:
         examples = ", ".join(missing[:8])

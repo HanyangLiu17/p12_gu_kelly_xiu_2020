@@ -4,12 +4,13 @@ import argparse
 import json
 from pathlib import Path
 
+from gkx_reference import audit_release
 from gkx_report import DATAFRAMES, FIGURES, TABLES, write_report
 from gkx_site_publication import _public_summary, stage
 from gkx_transaction_costs import run
 
 
-def build_review(publication, destination, *, cost_bps="0,5,10,25,50"):
+def build_review(publication, destination, *, cost_bps="0,5,10,25,50", appendix=None):
     """Stage the fixed publication and regenerate cost exhibits and PDF.
 
     An existing destination can be reused for different fee grids if its
@@ -18,6 +19,7 @@ def build_review(publication, destination, *, cost_bps="0,5,10,25,50"):
     source, destination = Path(publication), Path(destination)
     if source.resolve() == destination.resolve():
         raise ValueError("The publication snapshot must not be overwritten")
+    audit = audit_release(source)
     manifest = json.loads((source / "run_summary.json").read_text(encoding="utf-8"))
     if not destination.exists():
         stage(source, destination, profile=manifest["profile"])
@@ -45,7 +47,8 @@ def build_review(publication, destination, *, cost_bps="0,5,10,25,50"):
         publication=source,
         cost_grid=[float(value) for value in cost_bps.split(",")],
     )
-    write_report(destination)
+    write_report(destination, appendix=appendix)
+    (destination / "validation_audit.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

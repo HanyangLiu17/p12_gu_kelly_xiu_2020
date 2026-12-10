@@ -102,7 +102,9 @@ def stage(source, output, profile="course"):
         staging = Path(temporary) / output.name
         for period in PERIODS:
             (staging / period).mkdir(parents=True)
-            for name in sorted(names):
+            counts = source / period / "filter_counts.csv"
+            period_names = names | ({"filter_counts.csv"} if counts.is_file() else set())
+            for name in sorted(period_names):
                 path = source / period / name
                 if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
                     raise ValueError(f"Expected a regular exhibit file at {path}")

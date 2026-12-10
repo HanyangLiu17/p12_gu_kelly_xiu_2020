@@ -129,8 +129,9 @@ def validation(coverage, stage_counts, tables, *, historical, original):
             94,
             0,
         ),
-        _check("Return calendar gaps", stage_counts.calendar_gap.sum(), 0, 0),
     ]
+    if stage_counts is not None:
+        checks.append(_check("Return calendar gaps", stage_counts.calendar_gap.sum(), 0, 0))
     if historical:
         benchmark = (
             tables["table_05"].drop_duplicates("portfolio").set_index("portfolio")
