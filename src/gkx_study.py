@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from gkx_costs import write_cost_exhibits
 from gkx_diagnostics import coverage_exhibits, importance_exhibits, validation
 from gkx_exhibits import generate_exhibits
 from gkx_fixture import make_fixture
@@ -44,18 +45,31 @@ def _read_snapshot(directory):
                 "file": path.name,
                 "sha256": hashlib.file_digest(stream, "sha256").hexdigest(),
             }
+    delists_path = directory / "delists.parquet"
+    if delists_path.is_file():
+        inputs["delists"] = pd.read_parquet(delists_path)
+        with delists_path.open("rb") as stream:
+            receipts["delists"] = {
+                "file": delists_path.name,
+                "sha256": hashlib.file_digest(stream, "sha256").hexdigest(),
+            }
     return inputs, receipts
 
 
 def _calendar_counts(stocks, panel, start, end):
     dates = pd.period_range(start, end, freq="M").to_timestamp("M")
     # Input counts are indexed by formation month and shifted to the return calendar.
+    eqty = (
+        stocks["securitytype"].eq("EQTY")
+        if "securitytype" in stocks
+        else pd.Series(True, index=stocks.index)
+    )
     source = stocks.assign(
         target_date=(pd.to_datetime(stocks.date).dt.to_period("M") + 1).dt.to_timestamp(
             "M"
         ),
-        listing_ok=stocks.exchcd.isin((1, 2, 3)),
-        market_cap_ok=lambda df: df.exchcd.isin((1, 2, 3)) & df.market_cap.gt(0),
+        listing_ok=stocks.exchcd.isin((1, 2, 3)) & eqty,
+        market_cap_ok=lambda df: df.listing_ok & df.market_cap.gt(0),
         formation_ok=lambda df: df.market_cap_ok
         & df.get("is_active", pd.Series(True, index=df.index)).fillna(False),
     )
@@ -114,6 +128,12 @@ def write_period(
     )
     importance_exhibits(importance, outdir, label)
     coverage_exhibits(coverage, outdir, label)
+    write_cost_exhibits(
+        pd.read_csv(paths["portfolio_monthly"], parse_dates=["target_date"]),
+        pd.read_csv(paths["turnover_monthly"], parse_dates=["target_date"]),
+        outdir,
+        label,
+    )
     counts.to_csv(outdir / "filter_counts.csv", index=False)
     tables = {
         name: pd.read_csv(path)

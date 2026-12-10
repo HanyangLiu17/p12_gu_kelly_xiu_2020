@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ import pandas as pd
 from nbclient import NotebookClient
 
 from gkx_diagnostics import MACRO_MODEL_LABELS, write_macro_importance_chart
+from gkx_exhibits import MODEL_ORDER, _expected_portfolios
 from gkx_panel import MACRO_PREDICTORS
 
 TABLES = {
@@ -31,7 +33,7 @@ TABLES = {
     "table_04": (
         "Table 4. Macro predictor importance",
         "Each column reports shares of the combined macro ablation effect in percent. "
-        "The grouped bars show the same shares as fractions.",
+        "The grouped bars show the same shares in percent.",
     ),
     "table_05": (
         "Table 5. Bottom-up portfolio forecast accuracy",
@@ -45,7 +47,14 @@ TABLES = {
     ),
     "table_08": (
         "Table 8. Long-short portfolio performance",
-        "Turnover uses prior holdings with at least 95 percent of each leg's weight observed.",
+        "Turnover reports both one-way (Table 8 replication convention) and full two-way "
+        "traded dollars per dollar of strategy capital using prior holdings with at least "
+        "95 percent of each leg's weight observed.",
+    ),
+    "table_costs": (
+        "Extension Table. Transaction-cost adjusted performance (10 bps)",
+        "Net returns deduct proportional trading costs per dollar of full two-way turnover "
+        "on the common monthly calendar across models, alongside break-even cost in bps.",
     ),
     "table_coverage": (
         "Characteristic coverage by decade",
@@ -62,6 +71,10 @@ FIGURES = {
     "figure_09": (
         "Figure 9. Cumulative log excess returns for the highest and lowest "
         "value-weighted forecast deciles and the S&P 500 benchmark."
+    ),
+    "figure_costs": (
+        "Extension Figure. Net annualized Sharpe ratios across proportional trading cost "
+        "scenarios (0 to 50 bps) and break-even costs by model."
     ),
     "figure_coverage": "Annual pre-imputation coverage by reporting frequency reveals gaps in source history.",
 }
@@ -95,6 +108,11 @@ DATAFRAMES = {
         "table_08.csv",
         "Portfolio risk and turnover",
         "CRSP returns and Kenneth French factor series",
+    ),
+    "transaction_costs": (
+        "table_costs.csv",
+        "Transaction-cost adjusted performance",
+        "CRSP returns, monthly GKX forecasts, and full two-way turnover",
     ),
     "characteristic_importance": (
         "figure_04_data.csv",
@@ -132,6 +150,7 @@ CHART_DATA = {
     "figure_05": "characteristic_ranks",
     "table_04_chart": "macro_importance",
     "figure_09": "cumulative_returns",
+    "figure_costs": "transaction_costs",
     "figure_coverage": "annual_coverage",
 }
 # Keep short display labels while preserving the full column names in exported data.
@@ -143,13 +162,22 @@ DISPLAY = {
     "max_drawdown_pct": "Max DD (%)",
     "max_one_month_loss_pct": "Max 1M loss (%)",
     "mean_ret_pct": "Mean (%)",
-    "turnover_months": "Turn. months",
+    "turnover_pct": "Turn. 1W (%)",
+    "full_turnover_pct": "Turn. 2W (%)",
+    "turnover_months": "Turn. mo.",
+    "gross_mean_pct": "Gross (%)",
+    "net_mean_pct": "Net (%)",
+    "gross_sharpe": "Gross SR",
+    "net_sharpe": "Net SR",
+    "break_even_bps": "BE (bps)",
+    "sharpe_rank": "Rank",
 }
 TOUR_INPUTS = (
     "coverage_yearly.csv",
     "table_01.csv",
     "table_05.csv",
     "table_08.csv",
+    "table_costs.csv",
     "validation.csv",
 )
 
@@ -174,35 +202,73 @@ def _latex(text):
 
 def _table_for_report(key, frame):
     if key == "table_01":
-        frame = frame.pivot(
-            index="universe", columns="model", values="r2_oos_pct"
-        ).reset_index()
+        piv = frame.pivot(index="universe", columns="model", values="r2_oos_pct")
+        row_order = [u for u in ("all", "top_1000", "bottom_1000") if u in piv.index] + [
+            u for u in piv.index if u not in {"all", "top_1000", "bottom_1000"}
+        ]
+        col_order = [m for m in MODEL_ORDER if m in piv.columns] + [
+            m for m in piv.columns if m not in MODEL_ORDER
+        ]
+        frame = piv.reindex(index=row_order, columns=col_order).reset_index()
     elif key == "table_03":
-        frame = frame.pivot(
-            index="row_model", columns="column_model", values="dm"
-        ).reset_index()
+        piv = frame.pivot(index="row_model", columns="column_model", values="dm")
+        row_order = [m for m in MODEL_ORDER if m in piv.index] + [
+            m for m in piv.index if m not in MODEL_ORDER
+        ]
+        col_order = [m for m in MODEL_ORDER if m in piv.columns] + [
+            m for m in piv.columns if m not in MODEL_ORDER
+        ]
+        frame = piv.reindex(index=row_order, columns=col_order).reset_index()
     elif key == "table_04":
         frame = frame.set_index("variable").reindex(MACRO_PREDICTORS).reset_index()
         frame["variable"] = frame["variable"].str.removeprefix("macro_")
         frame = frame.rename(columns=MACRO_MODEL_LABELS)
     elif key == "table_05":
-        frame = frame.pivot(
-            index="portfolio", columns="model", values="prior_mean_r2_pct"
-        ).reset_index()
+        val_col = "prior_mean_r2_pct" if "prior_mean_r2_pct" in frame else "r2_oos_pct"
+        piv = frame.pivot(index="portfolio", columns="model", values=val_col)
+        expected = _expected_portfolios()
+        row_order = [p for p in expected if p in piv.index] + [
+            p for p in piv.index if p not in expected
+        ]
+        col_order = [m for m in MODEL_ORDER[1:] if m in piv.columns] + [
+            m for m in piv.columns if m not in MODEL_ORDER[1:]
+        ]
+        frame = piv.reindex(index=row_order, columns=col_order).reset_index()
     elif key == "table_08":
         frame = frame.drop(
             columns=[
-                "turnover_months",
+                "max_log_drawdown_pct",
                 "turnover_adjusted_months",
                 "factor_months",
-                "missing_months",
                 "adjusted_months",
                 "turnover_missing_months",
             ],
             errors="ignore",
         )
     elif key == "table_07":
-        frame = frame.drop(columns=["min_leg_weight_coverage"], errors="ignore")
+        frame = frame.drop(
+            columns=["min_leg_weight_coverage", "paired_pred_pct", "forecast_months"],
+            errors="ignore",
+        )
+    elif key == "table_costs":
+        levels = sorted(frame["cost_bps"].dropna().unique())
+        shown = 10.0 if 10.0 in levels else (levels[1] if len(levels) > 1 else levels[0])
+        frame = frame.loc[
+            frame["cost_bps"].eq(shown),
+            [
+                "weighting",
+                "model",
+                "months",
+                "full_turnover_pct",
+                "gross_mean_pct",
+                "net_mean_pct",
+                "gross_sharpe",
+                "net_sharpe",
+                "max_drawdown_pct",
+                "break_even_bps",
+                "sharpe_rank",
+            ],
+        ].copy()
     return frame.rename(
         columns=lambda col: DISPLAY.get(
             col, col.replace("_", " ").title() if col.islower() else col
@@ -364,27 +430,43 @@ def write_report(output):
                 "show agreement with the paper under this configuration."
             ),
         )
-    elif manifest["profile"] == "course":
+    elif manifest["profile"] in {"course", "appendix"}:
+        binary_mode = manifest.get("binary_mode", "zero_one")
+        if manifest["profile"] == "appendix":
+            profile_detail = (
+                "Full training and validation windows under the GKX Table A.5 appendix "
+                "hyperparameter specification: PLS and PCR dimensions 0 to 100, ENet "
+                "(20 penalties) and standardized-spline GLM (15 penalties) with KKT "
+                "stationarity checks, 300-tree random forests across depths 1 to 6 and "
+                "feature counts 3, 5, 10, 20, 30 and 50, GBRT across 1 to 1,000 trees "
+                "(255 histogram bins), and 10-member neural ensembles up to 100 epochs "
+                "over 5 L1 penalties and 2 learning rates."
+            )
+        else:
+            profile_detail = (
+                "Full training and validation windows under the course configuration: "
+                "PLS and PCR dimensions 0 to 100, ENet (12 penalties) and standardized-"
+                "spline GLM (10 penalties) with KKT stationarity checks, 100-tree random "
+                "forests across depths 2, 4 and 6 and feature counts 5, 15, 30 and 50, "
+                "GBRT across 1 to 1,000 trees (255 histogram bins), and 5-member neural "
+                "ensembles up to 60 epochs over 3 L1 penalties and 2 learning rates."
+            )
         body.insert(
             -1,
             _latex(
-                "Full training and validation windows. The course grid uses PLS and PCR "
-                "dimensions from 1 to 35 at six settings, five penalty settings for "
-                "each penalized regression, 100 trees in each random forest over "
-                "feature counts 5, 15, 30 and 50, and boosted-tree checkpoints at "
-                "25, 50, 100, 200 and 350 trees with 63 histogram bins. "
-                "The neural grid uses two learning rates and three penalties, "
-                "three ensemble members, and at most 40 epochs. Linear and penalized "
-                "linear models scale macro predictors by their training-window maximum "
-                "absolute value onto [-1, 1], spline and neural models retain raw macro "
-                "scales, pure binary flags stay on {0, 1}, and Table 8 reports one-way turnover. "
-                "The asset-growth encoding follows the authors' public data. "
-                "Historical SIC coding and Compustat vintages may differ from theirs."
+                f"{profile_detail} Feature preprocessing uses binary_mode={binary_mode}. "
+                "Table 8 reports simple peak-to-trough wealth drawdown and both one-way "
+                "and full two-way turnover; the transaction-cost extension deducts "
+                "0 to 50 bps per dollar of full two-way turnover."
             ),
         )
         if grid_note := _component_grid_text(output):
             body.insert(-1, _latex(grid_note))
-        body.insert(-1, _latex(_nn_ensemble_text(output)))
+        if (
+            manifest["profile"] == "course"
+            or (output / "nn_ensemble_sensitivity.csv").is_file()
+        ):
+            body.insert(-1, _latex(_nn_ensemble_text(output)))
     for period, info in periods.items():
         folder = output / period
         body += [
@@ -434,7 +516,9 @@ def write_report(output):
             body.append(latex)
             if key == "table_04":
                 write_macro_importance_chart(
-                    folder / "table_04.csv", folder / "table_04_chart.png"
+                    folder / "table_04.csv",
+                    folder / "table_04_chart.png",
+                    label=f"{manifest['sample']} - {period}",
                 )
                 body += [
                     r"\begin{center}",
@@ -508,6 +592,10 @@ def _notebook(staging, manifest, period):
             "Annual fits use the full training and validation panels and "
             "the reduced course hyperparameter grid."
         ),
+        "appendix": (
+            "Annual fits use the full training and validation panels and "
+            "the GKX Table A.5 appendix hyperparameter grid with 10-seed neural ensembles."
+        ),
     }
     notebook = nbformat.v4.new_notebook(
         cells=[
@@ -529,10 +617,17 @@ def _notebook(staging, manifest, period):
                 "folder under a local pipeline output."
             ),
             code(
+                "import io\n"
                 "from pathlib import Path\n\n"
+                "from IPython.display import Image, display\n"
                 "import matplotlib.pyplot as plt\n"
                 "import pandas as pd\n\n"
-                "data_dir = Path('.')"
+                "data_dir = Path('.')\n\n"
+                "def show_figure(fig):\n"
+                "    buf = io.BytesIO()\n"
+                "    fig.savefig(buf, format='png', dpi=150, bbox_inches='tight')\n"
+                "    plt.close(fig)\n"
+                "    display(Image(data=buf.getvalue()))"
             ),
             markdown(
                 "## Check characteristic coverage\n\n"
@@ -569,7 +664,7 @@ def _notebook(staging, manifest, period):
                 ax.set(title='Coverage before imputation', xlabel='Formation year',
                        ylabel='Observed feature cells (%)', ylim=(0, 105))
                 fig.tight_layout()
-                plt.show()
+                show_figure(fig)
                 """
                 )
             ),
@@ -610,7 +705,7 @@ def _notebook(staging, manifest, period):
                        ylabel='')
                 ax.grid(axis='x', alpha=0.3)
                 fig.tight_layout()
-                plt.show()
+                show_figure(fig)
                 """
                 )
             ),
@@ -645,8 +740,27 @@ def _notebook(staging, manifest, period):
                 risk.loc[
                     risk['model'].isin(['OLS-3', 'RF', 'GBRT', 'NN3']) & risk['weighting'].eq('VW'),
                     ['model', 'mean_ret_pct', 'max_drawdown_pct', 'turnover_pct',
-                     'months', 'turnover_months'],
+                     'full_turnover_pct', 'months', 'turnover_months'],
                 ].round(2)
+                """
+                )
+            ),
+            markdown(
+                "## Transaction-cost extension\n\n"
+                "Each long-short strategy incurs proportional fees against full two-way "
+                "traded dollars per dollar of capital ($r_{\\text{net},t} = r_{\\text{gross},t} "
+                "- c \\cdot \\text{FullTurnover}_t$). Below are the 10 bps value-weighted "
+                "results and break-even costs."
+            ),
+            code(
+                dedent(
+                    """\
+                costs = pd.read_csv(data_dir / 'table_costs.csv')
+                costs.loc[
+                    costs['weighting'].eq('VW') & costs['cost_bps'].eq(10.0),
+                    ['model', 'full_turnover_pct', 'gross_mean_pct', 'net_mean_pct',
+                     'gross_sharpe', 'net_sharpe', 'break_even_bps', 'sharpe_rank'],
+                ].sort_values('sharpe_rank').round(2)
                 """
                 )
             ),
@@ -724,7 +838,9 @@ def write_site(output, manifest_path, destination):
             )
             macro.reindex(MACRO_PREDICTORS).to_csv(macro_csv)
             macro_image = staging / "table_04_chart.png"
-            write_macro_importance_chart(macro_csv, macro_image)
+            write_macro_importance_chart(
+                macro_csv, macro_image, label=f"{manifest['sample']} - {period}"
+            )
             charts = {
                 **{
                     chart: (output / period / f"{chart}.png", caption)
@@ -758,6 +874,7 @@ def write_site(output, manifest_path, destination):
                     "--force-write",
                     str(destination / period),
                 ],
+                env={**os.environ, "CHARTBOOK_TRUST": "all"},
                 check=True,
             )
             with ZipFile(

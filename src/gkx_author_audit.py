@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from gkx_accounting_features import attach_accounts
+from gkx_accounting_features import _ANNUAL_CORE, attach_accounts
 from gkx_panel import CHARACTERISTICS
 
 KEYS = ["target_date", "permno"]
@@ -48,21 +48,36 @@ def _raw_asset_growth(panel, snapshot, cutoff):
     """Rebuild the assets ratio directly from date-valid Compustat records."""
     annual = pd.read_parquet(
         snapshot / "annual.parquet",
-        columns=["gvkey", "datadate", "rdq", "at", "sic"],
+        columns=list(dict.fromkeys(["gvkey", "datadate", "rdq", "sic", *_ANNUAL_CORE])),
         filters=[("datadate", "<", cutoff)],
     )
+    annual["gvkey"] = annual.gvkey.astype("string")
     annual["datadate"] = pd.to_datetime(annual.datadate)
     annual["rdq"] = pd.to_datetime(annual.rdq)
+    invalid_rdq = annual["rdq"].notna() & annual["rdq"].lt(annual["datadate"])
+    if invalid_rdq.any():
+        annual.loc[invalid_rdq, "rdq"] = pd.NaT
+    core = [name for name in _ANNUAL_CORE if name in annual]
+    if core:
+        annual = annual.loc[annual[core].notna().any(axis=1)]
     annual = annual.sort_values(["gvkey", "datadate"])
     position = annual.datadate.dt.year * 12 + annual.datadate.dt.month
     gap = position.groupby(annual.gvkey).diff().between(11, 13)
     prior = annual.groupby("gvkey")["at"].shift()
     annual["raw_growth"] = annual["at"].div(prior.where(prior.ne(0) & gap)).sub(1)
     links = pd.read_parquet(snapshot / "links.parquet")
-    links["linkdt"] = pd.to_datetime(links.linkdt)
+    links["gvkey"] = links.gvkey.astype("string")
+    links["linkdt"] = pd.to_datetime(links.linkdt).fillna(pd.Timestamp("1900-01-01"))
     links["linkenddt"] = pd.to_datetime(links.linkenddt)
+    if "linktype" in links:
+        links = links.loc[links.linktype.isin(["LC", "LU"])]
+    if "linkprim" in links:
+        links = links.loc[links.linkprim.isin(["P", "C"])]
     observed = attach_accounts(
-        panel[["date", *KEYS]], links, "annual", annual.drop(columns="at")
+        panel[["date", *KEYS]],
+        links,
+        "annual",
+        annual[["gvkey", "datadate", "rdq", "raw_growth", "sic"]],
     )
     if not observed.annual_datadate.equals(panel.annual_datadate):
         raise ValueError(

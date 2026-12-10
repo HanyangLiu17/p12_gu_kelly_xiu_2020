@@ -73,3 +73,83 @@ def test_streaming_writes_date_columns_and_reports_coverage(tmp_path):
     assert last_rows.to_pylist() == [
         {"permno": 1001, "date": date(2017, 1, 1), "ret": 0.02}
     ]
+
+
+def test_resumable_export_recovers_from_connection_drop(tmp_path):
+    """Yearly shards checkpoint to disk and automatically resume after a dropped link."""
+    calls = []
+    state = {"drops": 0, "reconnects": 0}
+
+    class FakeOperationalError(ConnectionError):
+        pass
+
+    class Cursor:
+        def __init__(self, fail_second):
+            self.fail_second = fail_second
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def execute(self, sql, dates):
+            calls.append(dates)
+            if self.fail_second and dates[0].year == 2017 and state["drops"] == 0:
+                state["drops"] += 1
+                raise FakeOperationalError("SSL SYSCALL error: EOF detected")
+            self.rows = [(1001, dates[0], 0.03)]
+
+        def fetchmany(self, _):
+            rows, self.rows = self.rows, []
+            return rows
+
+    class Connection:
+        def __init__(self, fail_second):
+            self.fail_second = fail_second
+
+        def cursor(self, *, name):
+            assert name.startswith("p12_")
+            return Cursor(self.fail_second)
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    def reconnect():
+        state["reconnects"] += 1
+        return Connection(fail_second=False)
+
+    pull = exporter.Pull(
+        "SELECT ...", {"permno": pa.int64(), "date": pa.date32(), "ret": pa.float64()}
+    )
+    staging = tmp_path / ".staging"
+    staging.mkdir()
+    conn_box = [Connection(fail_second=True)]
+    receipt = exporter._export_pull_resumable(
+        conn_box,
+        staging,
+        "daily",
+        pull,
+        date(2016, 12, 1),
+        date(2017, 2, 1),
+        connect_fn=reconnect,
+    )
+    assert state["drops"] == 1
+    assert state["reconnects"] == 1
+    assert receipt["rows"] == 2
+    assert len(calls) == 3  # 2016 ok, 2017 drop, 2017 retry ok (2016 not re-fetched)
+    # Re-calling resumes immediately from completed table without querying again.
+    receipt2 = exporter._export_pull_resumable(
+        conn_box,
+        staging,
+        "daily",
+        pull,
+        date(2016, 12, 1),
+        date(2017, 2, 1),
+        connect_fn=reconnect,
+    )
+    assert receipt2["rows"] == 2
+    assert len(calls) == 3

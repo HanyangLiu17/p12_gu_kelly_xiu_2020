@@ -97,12 +97,18 @@ REPORT_INPUTS = (
     "table_05.csv",
     "table_07.csv",
     "table_08.csv",
+    "table_costs.csv",
+    "cost_sensitivity.csv",
     "table_coverage.csv",
     "coverage_yearly.csv",
     "validation.csv",
     "figure_04.png",
+    "figure_04_data.csv",
     "figure_05.png",
+    "figure_05_data.csv",
     "figure_09.png",
+    "figure_09.csv",
+    "figure_costs.png",
     "figure_coverage.png",
 )
 EXHIBIT_PATHS = [
@@ -171,7 +177,11 @@ def task_study():
         for path in sorted(SRC.glob("gkx_*.py"))
         if path.stem not in {"gkx_report", "gkx_site_publication", "gkx_wrds_export"}
     ]
-    dependencies += [str(SRC / "settings.py"), str(ROOT / "uv.lock")]
+    dependencies += [
+        str(SRC / "settings.py"),
+        str(ROOT / "uv.lock"),
+        str(ROOT / "data_manual" / "gkx" / "published_cells.csv"),
+    ]
     if MODE == "historical":
         training = [
             sys.executable,

@@ -188,6 +188,7 @@ def forecast_comparisons(predictions, lags=3):
     losses = predictions.assign(
         loss=(predictions.excess_return - predictions.prediction).pow(2)
     ).pivot(index=["target_date", "permno"], columns="model", values="loss")
+    comparisons = 12 if len(models) >= 13 else max(len(models) - 1, 1)
     records = []
     for row_model, column_model in combinations(models, 2):
         monthly = (
@@ -196,9 +197,16 @@ def forecast_comparisons(predictions, lags=3):
             .mean()
             .dropna()
         )
-        mean, se = (
-            _monthly_hac(monthly, lags) if len(monthly) >= 2 else (np.nan, np.nan)
-        )
+        if len(monthly) >= 2:
+            calendar = pd.date_range(monthly.index.min(), monthly.index.max(), freq="ME")
+            if len(calendar) == len(monthly):
+                mean, se = _monthly_hac(monthly, lags)
+            else:
+                # Avoid compressing HAC lag distances across calendar gaps by
+                # restricting to lag-0 when internal months are missing.
+                mean, se = _monthly_hac(monthly, 0)
+        else:
+            mean, se = np.nan, np.nan
         statistic = mean / se if se > 0 else np.nan
         directional_pvalue = norm.sf(abs(statistic))
         pvalue = 2 * directional_pvalue
@@ -208,9 +216,10 @@ def forecast_comparisons(predictions, lags=3):
                 "column_model": column_model,
                 "dm": statistic,
                 "p_value": pvalue,
+                "one_sided_p_value": directional_pvalue,
                 # Table 3 uses a one-sided Bonferroni critical value of 2.64
                 # for twelve comparisons (the statistic sign names the winner).
-                "adjusted_p_value": min(directional_pvalue * (len(models) - 1), 1.0),
+                "adjusted_p_value": min(directional_pvalue * comparisons, 1.0),
                 "months": len(monthly),
                 "hac_lags": lags,
             }
@@ -222,6 +231,7 @@ def forecast_comparisons(predictions, lags=3):
             "column_model",
             "dm",
             "p_value",
+            "one_sided_p_value",
             "adjusted_p_value",
             "months",
             "hac_lags",
@@ -461,9 +471,15 @@ def prespecified_portfolios(predictions, stock_panel, monthly):
                 index="permno", columns="model", values="prediction"
             ).reindex(columns=market_models)
         )
-        for portfolio, proposed_weights in portfolios.items():
-            # Zero net stock weights cancel within composite factors. Their returns
-            # do not enter the linear combination or its missing-outcome check.
+        component_names = [
+            name
+            for name in portfolios
+            if name not in {"SMB", "HML", "RMW", "CMA", "UMD"}
+        ]
+        component_realized = {}
+        component_model_stats = {}
+        for portfolio in component_names:
+            proposed_weights = portfolios[portfolio]
             weights = proposed_weights.loc[proposed_weights.abs().gt(1e-15)]
             ex_ante = weights.to_numpy()
             actual_return = actual.reindex(weights.index).to_numpy(dtype=float)
@@ -476,6 +492,7 @@ def prespecified_portfolios(predictions, stock_panel, monthly):
                 realized = (
                     return_weights[return_observed] @ actual_return[return_observed]
                 )
+            component_realized[portfolio] = (realized, return_coverage, return_minimum, len(weights))
             total, counts = prior_returns.get(portfolio, (0.0, 0))
             if forecasts is not None:
                 aligned_forecasts = forecasts.reindex(weights.index)
@@ -494,6 +511,14 @@ def prespecified_portfolios(predictions, stock_panel, monthly):
                             coverage,
                             minimum,
                         ) = _paired_portfolio_returns(ex_ante, estimate, actual_return)
+                    component_model_stats[(portfolio, model)] = (
+                        formation_prediction,
+                        prediction,
+                        paired_return,
+                        coverage,
+                        minimum,
+                        int((return_observed & np.isfinite(estimate)).sum()),
+                    )
                     records.append(
                         {
                             "target_date": date + pd.offsets.MonthEnd(1),
@@ -515,6 +540,92 @@ def prespecified_portfolios(predictions, stock_panel, monthly):
                     )
             if np.isfinite(realized):
                 prior_returns[portfolio] = (total + realized, counts + 1)
+
+        # Combine signed factors from their component portfolios with fixed multipliers
+        # so missing security returns cannot alter relative component weights (e.g., in SMB).
+        factor_specs = [
+            (
+                factor,
+                [
+                    (f"{size}_{group}_{label}", multiplier)
+                    for size in ("big", "small")
+                    for label, multiplier in ((pos, 0.5), (neg, -0.5))
+                ],
+            )
+            for factor, group, pos, neg in (
+                ("HML", "value", "value", "growth"),
+                ("RMW", "profitability", "robust", "weak"),
+                ("CMA", "investment", "conservative", "aggressive"),
+                ("UMD", "momentum", "up", "down"),
+            )
+        ] + [
+            (
+                "SMB",
+                [
+                    (f"{size}_{group}_{label}", multiplier / 9)
+                    for group in ("value", "profitability", "investment")
+                    for label in SORTS[group][1]
+                    for size, multiplier in (("small", 1), ("big", -1))
+                ],
+            )
+        ]
+        for factor, terms in factor_specs:
+            if factor not in portfolios or not all(
+                name in component_realized for name, _ in terms
+            ):
+                continue
+            comp_vals = [component_realized[name][0] for name, _ in terms]
+            realized = (
+                sum(mult * val for (_, mult), val in zip(terms, comp_vals, strict=True))
+                if all(np.isfinite(val) for val in comp_vals)
+                else np.nan
+            )
+            return_coverage = float(
+                np.nanmin([component_realized[name][1] for name, _ in terms])
+            )
+            return_minimum = float(
+                np.nanmin([component_realized[name][2] for name, _ in terms])
+            )
+            n_stocks = len(portfolios[factor].loc[portfolios[factor].abs().gt(1e-15)])
+            total, counts = prior_returns.get(factor, (0.0, 0))
+            if forecasts is not None:
+                for model in market_models:
+                    if not all((name, model) in component_model_stats for name, _ in terms):
+                        continue
+                    stats = [component_model_stats[(name, model)] for name, _ in terms]
+                    formation_prediction = sum(
+                        mult * s[0] for (_, mult), s in zip(terms, stats, strict=True)
+                    )
+                    if all(np.isfinite(s[1]) and np.isfinite(s[2]) for s in stats):
+                        prediction = sum(
+                            mult * s[1] for (_, mult), s in zip(terms, stats, strict=True)
+                        )
+                        paired_return = sum(
+                            mult * s[2] for (_, mult), s in zip(terms, stats, strict=True)
+                        )
+                    else:
+                        prediction, paired_return = np.nan, np.nan
+                    coverage = float(np.nanmin([s[3] for s in stats]))
+                    minimum = float(np.nanmin([s[4] for s in stats]))
+                    records.append(
+                        {
+                            "target_date": date + pd.offsets.MonthEnd(1),
+                            "portfolio": factor,
+                            "model": model,
+                            "prediction": prediction,
+                            "excess_return": paired_return,
+                            "formation_prediction": formation_prediction,
+                            "return_only_excess": realized,
+                            "weight_coverage": coverage,
+                            "min_leg_weight_coverage": minimum,
+                            "return_weight_coverage": return_coverage,
+                            "prior_mean": total / counts if counts else np.nan,
+                            "n_stocks": n_stocks,
+                            "n_stocks_observed": min(s[5] for s in stats),
+                        }
+                    )
+            if np.isfinite(realized):
+                prior_returns[factor] = (total + realized, counts + 1)
     returns = pd.DataFrame.from_records(
         records,
         columns=[
@@ -571,8 +682,9 @@ def prespecified_portfolios(predictions, stock_panel, monthly):
                 {
                     "portfolio": portfolio,
                     "model": model,
-                    "r2_oos_pct": score,
+                    "r2_oos_pct": prior_mean_score,
                     "prior_mean_r2_pct": prior_mean_score,
+                    "zero_r2_oos_pct": score,
                     "months": months,
                     "missing_months": expected_months - months,
                     "adjusted_months": adjusted_months,
@@ -593,7 +705,7 @@ def _decile_assignments(rows):
     return ranked.assign(decile=1 + np.arange(len(ranked)) * 10 // len(ranked))
 
 
-def _decile_record(rows, weights, *, return_date, model, weighting, decile):
+def _decile_record(rows, weights, *, return_date, model, weighting, decile, flat_signal=False):
     formation, prediction, outcome, coverage, minimum = _paired_portfolio_returns(
         weights.to_numpy(),
         rows.prediction.to_numpy(),
@@ -611,6 +723,7 @@ def _decile_record(rows, weights, *, return_date, model, weighting, decile):
         "min_leg_weight_coverage": minimum,
         "n_stocks": len(rows),
         "n_stocks_observed": int(rows.excess_return.notna().sum()),
+        "flat_signal": bool(flat_signal),
     }
 
 
@@ -628,17 +741,33 @@ def _decile_returns(predictions, monthly):
         "min_leg_weight_coverage",
         "n_stocks",
         "n_stocks_observed",
+        "flat_signal",
     ]
     records, turnover = [], []
     for model, forecasts in predictions.groupby("model", sort=False):
         if model == "OLS":
             continue
         prior = {}
+        seen_first = False
         for return_date, group in forecasts.groupby("target_date", sort=True):
             ranked = _decile_assignments(group)
             if ranked.empty:
+                if seen_first:
+                    for weighting in ("VW", "EW"):
+                        turnover.append(
+                            {
+                                "target_date": return_date,
+                                "model": model,
+                                "weighting": weighting,
+                                "turnover": np.nan,
+                                "full_turnover": np.nan,
+                                "lagged_weight_coverage": np.nan,
+                            }
+                        )
                 prior.clear()
                 continue
+            seen_first = True
+            flat_signal = ranked["prediction"].nunique(dropna=True) <= 1
             for weighting in ("VW", "EW"):
                 legs = []
                 for decile, members in ranked.groupby("decile", sort=True):
@@ -656,6 +785,7 @@ def _decile_returns(predictions, monthly):
                             model=model,
                             weighting=weighting,
                             decile=str(decile),
+                            flat_signal=flat_signal,
                         )
                     )
                     if decile in (1, 10):
@@ -687,29 +817,43 @@ def _decile_returns(predictions, monthly):
                         model=model,
                         weighting=weighting,
                         decile="H-L",
+                        flat_signal=flat_signal,
                     )
                 )
                 last = prior.get(weighting)
                 if last and last[0] + pd.offsets.MonthEnd(1) == return_date:
                     _, last_weights, last_returns = last
-                    amount = portfolio_turnover(
+                    full_amount = portfolio_turnover(
                         signed_weights,
                         last_weights,
                         last_returns,
                         min_leg_support=MIN_LEG_WEIGHT_COVERAGE,
+                        one_way=False,
                     )
                     turnover.append(
                         {
                             "target_date": return_date,
                             "model": model,
                             "weighting": weighting,
-                            "turnover": amount,
+                            "turnover": 0.5 * full_amount if np.isfinite(full_amount) else np.nan,
+                            "full_turnover": full_amount,
                             "lagged_weight_coverage": (
                                 last_weights.abs()
                                 .where(last_returns.notna(), 0.0)
                                 .sum()
                                 / last_weights.abs().sum()
                             ),
+                        }
+                    )
+                elif last is not None:
+                    turnover.append(
+                        {
+                            "target_date": return_date,
+                            "model": model,
+                            "weighting": weighting,
+                            "turnover": np.nan,
+                            "full_turnover": np.nan,
+                            "lagged_weight_coverage": np.nan,
                         }
                     )
                 prior[weighting] = (return_date, signed_weights, raw_return)
@@ -722,6 +866,7 @@ def _decile_returns(predictions, monthly):
                 "model",
                 "weighting",
                 "turnover",
+                "full_turnover",
                 "lagged_weight_coverage",
             ],
         ),
@@ -729,9 +874,14 @@ def _decile_returns(predictions, monthly):
 
 
 def portfolio_turnover(
-    current_weights, past_weights, past_returns, *, min_leg_support=1.0
+    current_weights, past_weights, past_returns, *, min_leg_support=1.0, one_way=True
 ):
-    """Measure one-way drift-adjusted trading on the supported fraction of each prior leg."""
+    """Measure drift-adjusted trading on the supported fraction of each prior leg.
+
+    With ``one_way=True`` (default), returns half the absolute weight change sum
+    (matching the empirically closer Table 8 convention); with ``one_way=False``,
+    returns the full sum of dollars bought plus sold per dollar of strategy capital.
+    """
     past_returns = past_returns.reindex(past_weights.index)
     observed = np.isfinite(past_returns.to_numpy())
     if not observed.all():
@@ -746,23 +896,29 @@ def portfolio_turnover(
     if value <= 0:
         return np.nan
     drifted = past_weights * (1 + past_returns) / value
-    return 0.5 * current_weights.sub(drifted, fill_value=0.0).abs().sum()
+    full_sum = float(current_weights.sub(drifted, fill_value=0.0).abs().sum())
+    return 0.5 * full_sum if one_way else full_sum
 
 
 def table_seven(deciles):
     """Summarize the ten value-weighted deciles and the high-minus-low spread."""
     data = deciles.loc[deciles.weighting.eq("VW")].copy()
     common = data.prediction.notna() & data.excess_return.notna()
-    data["prediction"] = data.prediction.where(common)
+    data["paired_prediction"] = data.prediction.where(common)
     data["adjusted"] = common & data.weight_coverage.lt(1)
+    if "flat_signal" not in data:
+        data["flat_signal"] = False
     output = (
         data.groupby(["model", "decile"], sort=False)
         .agg(
-            pred_pct=("prediction", "mean"),
+            pred_pct=("formation_prediction", "mean"),
+            paired_pred_pct=("paired_prediction", "mean"),
             avg_pct=("excess_return", "mean"),
             sd_pct=("excess_return", "std"),
             months=("excess_return", "count"),
+            forecast_months=("formation_prediction", "count"),
             adjusted_months=("adjusted", "sum"),
+            flat_months=("flat_signal", "sum"),
             min_leg_weight_coverage=("min_leg_weight_coverage", "min"),
         )
         .reset_index()
@@ -771,17 +927,29 @@ def table_seven(deciles):
     output["sharpe"] = np.sqrt(12) * output.avg_pct.div(
         output.sd_pct.where(output.sd_pct.gt(0))
     )
-    output[["pred_pct", "avg_pct", "sd_pct"]] *= 100
+    output[["pred_pct", "paired_pred_pct", "avg_pct", "sd_pct"]] *= 100
     return output
 
 
-def maximum_drawdown(simple_returns):
+def maximum_log_drawdown(simple_returns):
     """Return the maximum peak-to-trough difference in cumulative log returns."""
     returns = np.asarray(simple_returns, dtype=float)
     if returns.size == 0 or not np.isfinite(returns).all() or (returns <= -1).any():
         return np.nan
     log_wealth = np.r_[0.0, np.cumsum(np.log1p(returns))]
     return float(np.max(np.maximum.accumulate(log_wealth) - log_wealth))
+
+
+def maximum_drawdown(simple_returns):
+    """Return the simple peak-to-trough percentage wealth loss on [0, 1]."""
+    returns = np.asarray(simple_returns, dtype=float)
+    if returns.size == 0 or not np.isfinite(returns).all():
+        return np.nan
+    if (returns <= -1).any():
+        return 1.0
+    wealth = np.r_[1.0, np.cumprod(1.0 + returns)]
+    peak = np.maximum.accumulate(wealth)
+    return float(np.max(1.0 - wealth / peak))
 
 
 def _ff_regression(returns, monthly, lags):
@@ -837,11 +1005,15 @@ def table_eight(deciles, turnover, monthly, lags=3):
         if (model, weighting) in turnover_groups.groups:
             trades = turnover_groups.get_group((model, weighting))
             trading = trades.turnover
+            full_trading = (
+                trades.full_turnover if "full_turnover" in trades else 2 * trades.turnover
+            )
             adjusted_turnover = int(
                 (trading.notna() & trades.lagged_weight_coverage.lt(1 - 1e-12)).sum()
             )
         else:
             trading = pd.Series(dtype=float)
+            full_trading = pd.Series(dtype=float)
             adjusted_turnover = 0
         one_month = portfolio.excess_return.min()
         metrics.append(
@@ -853,10 +1025,16 @@ def table_eight(deciles, turnover, monthly, lags=3):
                     if persistently_observed
                     else np.nan
                 ),
+                "max_log_drawdown_pct": (
+                    100 * maximum_log_drawdown(portfolio.excess_return)
+                    if persistently_observed
+                    else np.nan
+                ),
                 "max_one_month_loss_pct": (
                     max(0.0, -100 * one_month) if np.isfinite(one_month) else np.nan
                 ),
                 "turnover_pct": 100 * trading.mean(),
+                "full_turnover_pct": 100 * full_trading.mean(),
                 "mean_ret_pct": 100 * portfolio.excess_return.mean(),
                 "months": int(portfolio.excess_return.count()),
                 "missing_months": int(portfolio.excess_return.isna().sum()),
@@ -875,8 +1053,10 @@ def table_eight(deciles, turnover, monthly, lags=3):
             "model",
             "weighting",
             "max_drawdown_pct",
+            "max_log_drawdown_pct",
             "max_one_month_loss_pct",
             "turnover_pct",
+            "full_turnover_pct",
             "mean_ret_pct",
             "months",
             "missing_months",
@@ -999,23 +1179,29 @@ def figure_nine(deciles, benchmark, monthly, outdir, label=None):
     )
 
     fig, ax = plt.subplots(figsize=(9.25, 4.6), layout="constrained")
-    colors = dict(zip(matched, plt.get_cmap("tab10").colors, strict=False))
+    palette = plt.get_cmap("tab10").colors
+    colors = dict(zip(PLOT_MODELS, palette, strict=False))
+    extra = [m for m in matched if m not in colors]
+    for idx, m in enumerate(extra):
+        colors[m] = palette[(len(PLOT_MODELS) + idx) % len(palette)]
     colors["S&P 500"] = "#161616"
+    huber_labels = {"ENet": "ENet+H", "GLM": "GLM+H", "GBRT": "GBRT+H"}
     for (model, leg), rows in series.groupby(["series", "leg"], sort=False):
-        legend_label = "S&P 500 − Rf" if leg == "benchmark" else model
+        legend_label = (
+            "S&P 500 − Rf" if leg == "benchmark" else huber_labels.get(model, model)
+        )
         singleton = np.flatnonzero(
             rows.path_segment.map(rows.path_segment.value_counts()).eq(1).fillna(False)
         )
-        ax.plot(
-            rows.target_date,
-            rows.cumulative_log_return,
+        plot_kwargs = dict(
             color=colors.get(model),
             linestyle="--" if leg == "bottom" else "-",
             linewidth=1.2 if leg == "bottom" else 1.65,
-            marker=".",
-            markevery=singleton,
             label=legend_label if leg != "bottom" else None,
         )
+        if len(singleton):
+            plot_kwargs.update(marker=".", markevery=singleton)
+        ax.plot(rows.target_date, rows.cumulative_log_return, **plot_kwargs)
     if "recession" in monthly:
         recession = monthly.recession.reindex(calendar).fillna(0).eq(1)
         blocks = recession.ne(recession.shift(fill_value=False)).cumsum()
@@ -1031,7 +1217,7 @@ def figure_nine(deciles, benchmark, monthly, outdir, label=None):
     ax.axhline(0, color="#9299a0", linewidth=0.8)
     ax.grid(axis="y", alpha=0.24)
     ax.set_ylabel("Cumulative log excess return")
-    title = "Cumulative excess returns of forecast-sorted portfolios"
+    title = "Cumulative log excess returns of VW forecast-sorted deciles"
     if label:
         title = f"{title}\n{label}"
     ax.set_title(title, loc="left")

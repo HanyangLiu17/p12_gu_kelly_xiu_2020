@@ -169,11 +169,13 @@ def test_macro_standardization_makes_linear_models_scale_invariant(panel):
     rescaled = panel.copy()
     rescaled["macro_dp"] = rescaled["macro_dp"] * 100.0
     base = fit(
-        panel, model_names=("OLS-3", "OLS", "PCR", "PLS", "ENet", "RF", "GBRT"), importance=True
+        panel,
+        model_names=("OLS-3", "OLS", "PCR", "PLS", "ENet", "GLM", "RF", "GBRT"),
+        importance=True,
     )
     scaled = fit(
         rescaled,
-        model_names=("OLS-3", "OLS", "PCR", "PLS", "ENet", "RF", "GBRT"),
+        model_names=("OLS-3", "OLS", "PCR", "PLS", "ENet", "GLM", "RF", "GBRT"),
         importance=True,
     )
     np.testing.assert_allclose(

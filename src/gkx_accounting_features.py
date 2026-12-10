@@ -11,8 +11,14 @@ import pandas as pd
 _ANNUAL_FIELDS = """
     act at che dlc dltt dp dvt emp ib invt lct lt oancf ppent ppegt prcc_f csho ceq
     seq txditc pstkrv pstkl pstk cogs sale revt xsga xint xrd rect txp ebit nopi capx
-    ap dm dc cshrc fatb fatl aco intan ao lco lo ni scstkc txfo txfed txt txdi xad
+    ap dm dc dcvt dcpstk cshrc fatb fatl aco intan ao lco lo ni scstkc txfo txfed txt
+    txdi xad mib
 """.split()
+_SIN_NAICS = frozenset(
+    ("7132", "71312", "713210", "71329", "713290", "72112", "721120")
+)
+_ANNUAL_CORE = ("at", "sale", "revt", "ib", "ni", "ceq", "seq", "prcc_f")
+_QUARTERLY_CORE = ("atq", "saleq", "ibq", "ceqq", "seqq", "prccq")
 _QUARTERLY_FIELDS = """
     atq cheq ibq ltq ceqq seqq pstkrq pstkq txtq saleq ppentq actq lctq dlcq prccq cshoq
     ear aeavol
@@ -45,8 +51,18 @@ def _account_frame(frame, fields):
             "Compustat inputs must have unique, nonmissing gvkey–datadate keys"
         )
     out["rdq"] = pd.to_datetime(out["rdq"]) if "rdq" in out else pd.NaT
+    # Quarantine corrupted release dates that precede the fiscal period end.
+    invalid_rdq = out["rdq"].notna() & out["rdq"].lt(out["datadate"])
+    if invalid_rdq.any():
+        out.loc[invalid_rdq, "rdq"] = pd.NaT
     for name in fields:
         out[name] = pd.to_numeric(out[name], errors="raise") if name in out else np.nan
+    core = [name for name in (_QUARTERLY_CORE if "atq" in fields else _ANNUAL_CORE) if name in out]
+    if core:
+        # Exclude empty placeholder statement rows so they never displace real filings
+        # or inflate firm-age counters.
+        has_content = out[core].notna().any(axis=1)
+        out = out.loc[has_content]
     return out.sort_values(["gvkey", "datadate"], ignore_index=True)
 
 
@@ -123,18 +139,31 @@ def annual_features(frame, *, cpi=None):
     fields["_book_equity"] = be
     fields["_sales"] = a.sale
     fields["bm"] = _ratio(be, cap)
+    # GHZ SAS (v7_1_accounting.sas:361,368) places -dp inside the subtracted
+    # working-capital liabilities term, yielding +dp in the pre-1988 fallback
+    # (98.3%-99.1% exact agreement with authors' datashare.zip vs 0.9% for -dp).
     fallback_accrual = (
         change(a.act)
         - change(a.che)
-        - (change(a.lct) - change(a.dlc.fillna(0)) - change(a.txp.fillna(0)))
-        - a.dp
+        - (change(a.lct) - change(a.dlc.fillna(0)) - change(a.txp.fillna(0)) - a.dp)
+    )
+    cfp_fallback_accrual = (
+        change(a.act)
+        - change(a.che)
+        - (change(a.lct) - change(a.dlc) - change(a.txp) - a.dp)
     )
     accrual = (a.ib - a.oancf).fillna(fallback_accrual)
-    cashflow = a.oancf.fillna(a.ib - fallback_accrual)
+    cashflow = a.oancf.fillna(a.ib - cfp_fallback_accrual)
     fields["acc"] = _ratio(accrual, avg_assets)
     fields["absacc"] = fields.acc.abs()
     fields["pctacc"] = _ratio(accrual, a.ib.abs().mask(a.ib.eq(0), 0.01))
-    fields["age"] = (a.groupby("gvkey").cumcount() + 1).astype(float)
+    # Count valid annual observations with observed fiscal price (89.6% exact
+    # agreement with authors' datashare vs 3.6% counting all rows); fall back
+    # to nonmissing assets in synthetic fixtures lacking prcc_f.
+    age_valid = a.prcc_f.notna() if a.prcc_f.notna().any() else a["at"].notna()
+    fields["age"] = (
+        age_valid.groupby(a.gvkey).cumsum().astype(float).where(age_valid)
+    )
     has_prev = prev(a.datadate).notna()
     # The authors' public datashare reports negative asset growth. The local
     # Compustat comparison matches that sign on 97.6% of paired observations.
@@ -171,8 +200,8 @@ def annual_features(frame, *, cpi=None):
         fields[name] = _ratio(num, den)
     fields["_chpm"] = change(_ratio(a.ib, a.sale))
     fields["_chato"] = change(_ratio(a.sale, avg_assets))
-    ppent = a.ppegt.fillna(a.ppent)
-    fields["invest"] = _ratio(change(ppent) + change(a.invt), prev(a["at"]))
+    ppe_change = change(a.ppegt).fillna(change(a.ppent))
+    fields["invest"] = _ratio(ppe_change + change(a.invt), prev(a["at"]))
     capx = a.capx.fillna(change(a.ppent))
     fields["_pchcapx"] = _growth(capx, prev)
     fields["grcapx"] = _growth(capx, prev, 2)
@@ -214,27 +243,69 @@ def annual_features(frame, *, cpi=None):
         .astype(float)
         .where(has_prev)
     )
+    # GHZ SAS (v7_1_accounting.sas:173-175) constructs convertible debt `dc`
+    # from dcvt / dcpstk / pstk (not Compustat's deferred charges field `dc`).
+    has_conv_source = a.dcvt.notna().any() or a.dcpstk.notna().any()
+    if has_conv_source:
+        dcpstk_fallback = pd.Series(
+            np.where(
+                a.pstk.isna(),
+                a.dcpstk,
+                np.where(a.dcpstk.gt(a.pstk), a.dcpstk - a.pstk, np.nan),
+            ),
+            index=a.index,
+        )
+        conv_debt = a.dcvt.fillna(dcpstk_fallback)
+    else:
+        conv_debt = a.dc
     fields["convind"] = (
-        (a.dc.notna() & a.dc.ne(0)) | (a.cshrc.notna() & a.cshrc.ne(0))
+        (conv_debt.notna() & conv_debt.ne(0)) | (a.cshrc.notna() & a.cshrc.ne(0))
     ).astype(float)
     fields["securedind"] = (a.dm.notna() & a.dm.ne(0)).astype(float)
-    sic = (
+    sic_hist = (
         pd.to_numeric(a["sic"], errors="coerce")
         if "sic" in a
         else pd.Series(np.nan, index=a.index)
     )
-    naics = (
-        a["naics"].astype("string")
+    sic_company = (
+        pd.to_numeric(a["company_sic"], errors="coerce")
+        if "company_sic" in a
+        else pd.Series(np.nan, index=a.index)
+    )
+    sic = sic_hist.fillna(sic_company)
+    naics_hist = (
+        a["naics"].astype("string").str.strip().str.replace(r"\.0$", "", regex=True)
         if "naics" in a
         else pd.Series(pd.NA, index=a.index, dtype="string")
     )
+    naics_company = (
+        a["company_naics"]
+        .astype("string")
+        .str.strip()
+        .str.replace(r"\.0$", "", regex=True)
+        if "company_naics" in a
+        else pd.Series(pd.NA, index=a.index, dtype="string")
+    )
+    naics = naics_hist.fillna(naics_company)
+    fields["_comp_sic"] = sic
+    fields["_comp_naics"] = naics
     fields["sin"] = (
         sic.between(2100, 2199)
         | sic.between(2080, 2085)
-        | naics.str.match(r"^(?:7132|71312|72112)", na=False)
+        | naics.isin(_SIN_NAICS).fillna(False)
     ).astype(float)
+    # GHZ SAS (v7_1_accounting.sas:447) uses lag(xrd / lag(at)), which aligns
+    # prior-year R&D against two-year-lagged assets.
     rd_intensity = _ratio(a.xrd, a["at"])
-    fields["rd"] = _growth(rd_intensity, prev).gt(0.05).astype(float).where(has_prev)
+    prior_rd_intensity = _ratio(prev(a.xrd), prev(a["at"], 2)).fillna(
+        prev(rd_intensity)
+    )
+    fields["rd"] = (
+        (_ratio(rd_intensity, prior_rd_intensity) - 1)
+        .gt(0.05)
+        .astype(float)
+        .where(has_prev)
+    )
     revenue = a.revt.fillna(a.sale)
     op_cost_known = a[["cogs", "xsga", "xint"]].notna().any(axis=1)
     op_num = revenue - a.cogs.fillna(0) - a.xsga.fillna(0) - a.xint.fillna(0)
@@ -263,25 +334,35 @@ def annual_features(frame, *, cpi=None):
     fields["_ms_ad"] = _ratio(a.xad, avg_assets)
     fields["_ms_cash_over_earnings"] = a.oancf.gt(a.ni).astype(float).where(has_prev)
     fiscal_year = (
-        pd.to_numeric(a["fyear"], errors="raise")
+        pd.to_numeric(a["fyear"], errors="coerce").fillna(a.datadate.dt.year)
         if "fyear" in a
         else a.datadate.dt.year
     )
+    # Blend the TCJA statutory corporate tax rate (35% -> 21%) by calendar days
+    # for fiscal years straddling 2018-01-01 per IRS Section 15.
+    straddle = a.datadate.gt("2018-01-01") & a.datadate.lt("2018-12-31")
+    days_after = (a.datadate - pd.Timestamp("2018-01-01")).dt.days.clip(0, 365)
+    blended_2018 = 0.35 * (365 - days_after) / 365 + 0.21 * days_after / 365
     tax_rate = np.select(
         [
             fiscal_year.le(1978),
             fiscal_year.le(1986),
             fiscal_year.eq(1987),
             fiscal_year.le(1992),
-            fiscal_year.le(2017),
+            a.datadate.le("2017-12-31"),
+            straddle,
         ],
-        [0.48, 0.46, 0.40, 0.34, 0.35],
+        [0.48, 0.46, 0.40, 0.34, 0.35, blended_2018],
         default=0.21,
     )
-    current_tax = (a.txfo + a.txfed).fillna(a.txt - a.txdi)
+    fed_foreign = a.txfo + a.txfed
+    txt_less_txdi = a.txt - a.txdi
+    current_tax = fed_foreign.fillna(txt_less_txdi)
     fields["_tb"] = _ratio(current_tax / tax_rate, a.ib).mask(
-        current_tax.gt(0) & a.ib.le(0), 1
+        (fed_foreign.gt(0) | txt_less_txdi.gt(0)) & a.ib.le(0), 1
     )
+    fields["_annual_gvkey"] = a.gvkey
+    fields["_annual_fyear"] = fiscal_year
     return fields
 
 
@@ -308,13 +389,13 @@ def quarterly_features(frame):
     fields["chtx"] = _ratio(q.txtq - prev(q.txtq, 4), prev(q.atq, 4))
     sales = q.saleq.mask(q.saleq.le(0), 0.01)
     investment = _ratio(q.ppentq - prev(q.ppentq), sales)
-    prior_investment = pd.concat([prev(investment, k) for k in (1, 2, 3)], axis=1).mean(
-        axis=1
-    )
-    fields["cinvest"] = investment - prior_investment
-    prior_equity = q.seqq.fillna(q.ceqq + q.pstkrq.fillna(q.pstkq).fillna(0)).fillna(
-        q.atq - q.ltq
-    )
+    prior_lags = pd.concat([prev(investment, k) for k in (1, 2, 3)], axis=1)
+    has_four_lags = prev(q.datadate, 4).notna()
+    fields["cinvest"] = (
+        investment - prior_lags.mean(axis=1)
+    ).where(has_four_lags)
+    ceq_plus_pref = q.ceqq + q.pstkrq.fillna(q.pstkq).fillna(0)
+    prior_equity = q.seqq.fillna(ceq_plus_pref).fillna(q.atq - q.ltq)
     fields["roaq"] = _ratio(q.ibq, prev(q.atq))
     fields["roeq"] = _ratio(q.ibq, prev(prior_equity))
     quarterly_cap = q.prccq.abs() * q.cshoq
@@ -329,10 +410,11 @@ def quarterly_features(frame):
     working_capital = q.actq - q.cheq - q.lctq + q.dlcq.fillna(0)
     accrual = _ratio(working_capital - prev(working_capital), sales)
     cash_flow = _ratio(q.ibq, sales) - accrual
-    fields["roavol"] = _rolling_quarterly(fields.roaq, q)
-    fields["stdacc"] = _rolling_quarterly(accrual, q)
-    fields["stdcf"] = _rolling_quarterly(cash_flow, q)
-    fields["_ms_sgrvol"] = _rolling_quarterly(fields.rsup, q)
+    fields["roavol"] = _rolling_quarterly(fields.roaq, q, quarters=16)
+    fields["stdacc"] = _rolling_quarterly(accrual, q, quarters=16)
+    fields["stdcf"] = _rolling_quarterly(cash_flow, q, quarters=16)
+    # GHZ SAS (v7_1_accounting.sas:934) computes sgrvol over 15 quarters (rsup..lag14).
+    fields["_ms_sgrvol"] = _rolling_quarterly(fields.rsup, q, quarters=15)
     return fields
 
 
@@ -381,6 +463,24 @@ def attach_accounts(panel, links, frequency, accounts):
         ascending=[True, True, False, False, True],
     )
     merge = merge.drop_duplicates("position").set_index("position").reindex(panel.index)
+    # Drop stale filings that exceed maximum fiscal-period age (24m annual, 12m quarterly).
+    max_age = {"annual": 24, "quarterly": 12}[frequency]
+    stale = merge["datadate"].notna() & (
+        (
+            merge["date"].dt.year * 12
+            + merge["date"].dt.month
+            - merge["datadate"].dt.year * 12
+            - merge["datadate"].dt.month
+        )
+        > max_age
+    )
+    if stale.any():
+        drop_cols = accounts.columns.difference(["gvkey", "rdq"], sort=False)
+        for col in drop_cols:
+            if pd.api.types.is_string_dtype(merge[col].dtype):
+                merge.loc[stale, col] = pd.NA
+            else:
+                merge.loc[stale, col] = np.nan
     retained = merge[accounts.columns.difference(["gvkey", "rdq"], sort=False)].rename(
         columns={
             "datadate": f"{frequency}_datadate",
@@ -399,18 +499,67 @@ def attach_accounts(panel, links, frequency, accounts):
 def finish_peer_features(panel):
     """Calculate peer aggregates from observations known in each formation month."""
     result = panel.copy()
-    industry = [result.date, result.sic2]
+    # Reconcile `sin` with 4-digit CRSP siccd / naics when Compustat headers are missing.
+    if "sin" in result or "_comp_sic" in result:
+        comp_sic = (
+            pd.to_numeric(result["_comp_sic"], errors="coerce")
+            if "_comp_sic" in result
+            else pd.Series(np.nan, index=result.index)
+        )
+        crsp_sic = (
+            pd.to_numeric(result["siccd"], errors="coerce")
+            if "siccd" in result
+            else pd.Series(np.nan, index=result.index)
+        )
+        eff_sic = comp_sic.fillna(crsp_sic)
+        comp_naics = (
+            result["_comp_naics"].astype("string")
+            if "_comp_naics" in result
+            else pd.Series(pd.NA, index=result.index, dtype="string")
+        )
+        crsp_naics = (
+            result["naics"]
+            .astype("string")
+            .str.strip()
+            .str.replace(r"\.0$", "", regex=True)
+            if "naics" in result
+            else pd.Series(pd.NA, index=result.index, dtype="string")
+        )
+        eff_naics = comp_naics.fillna(crsp_naics)
+        has_industry = eff_sic.notna() | eff_naics.notna()
+        recomputed_sin = (
+            eff_sic.between(2100, 2199)
+            | eff_sic.between(2080, 2085)
+            | eff_naics.isin(_SIN_NAICS).fillna(False)
+        ).astype(float)
+        if "sin" in result:
+            result["sin"] = np.where(has_industry, recomputed_sin, result["sin"])
+        elif has_industry.any():
+            result["sin"] = recomputed_sin.where(has_industry)
+
+    # Treat SIC2 == 0 as unknown so invalid/sentinel codes do not form a peer group.
+    peer_sic2 = result.sic2.where(result.sic2.gt(0))
+    industry = [result.date, peer_sic2]
+    # Deduplicate multi-class shares to one observation per firm when computing peer means.
+    has_firm = "_annual_gvkey" in result and result["_annual_gvkey"].notna().any()
+    if has_firm:
+        firm_mask = ~result.duplicated(["date", "_annual_gvkey"], keep="first")
+    else:
+        firm_mask = pd.Series(True, index=result.index)
+
     for output, source in _ANNUAL_PEERS.items():
         if source in result:
-            derived = result[source] - result[source].groupby(industry).transform(
-                "mean"
-            )
+            peer_vals = result[source].where(firm_mask)
+            peer_mean = peer_vals.groupby(industry).transform("mean")
+            derived = result[source] - peer_mean
             result[output] = (
                 result[output].fillna(derived) if output in result else derived
             )
     if "_sales" in result:
         sales = result._sales.where(result._sales.gt(0))
-        industry_share = _ratio(sales, sales.groupby(industry).transform("sum"))
+        firm_sales = sales.where(firm_mask)
+        industry_total = firm_sales.groupby(industry).transform("sum")
+        industry_share = _ratio(firm_sales, industry_total)
         concentration = (
             industry_share.pow(2).groupby(industry).transform("sum", min_count=1)
         )
@@ -421,8 +570,8 @@ def finish_peer_features(panel):
     if set(ms_hi + ms_lo + ["_ms_cash_over_earnings"]).issubset(result):
         hi_values = result[ms_hi]
         lo_values = result[ms_lo]
-        hi_median = hi_values.groupby(industry).transform("median")
-        lo_median = lo_values.groupby(industry).transform("median")
+        hi_median = hi_values.where(firm_mask, axis=0).groupby(industry).transform("median")
+        lo_median = lo_values.where(firm_mask, axis=0).groupby(industry).transform("median")
         score = (
             hi_values.gt(hi_median).astype(float).sum(axis=1)
             + lo_values.lt(lo_median).astype(float).sum(axis=1)

@@ -224,6 +224,7 @@ def prepare_panel(
     daily=None,
     market=None,
     cpi=None,
+    delists=None,
     start=None,
     end=None,
     feature_cache=None,
@@ -242,6 +243,9 @@ def prepare_panel(
     stocks["date"] = month_end(stocks.date)
     check_keys(stocks, ("permno", "date"), "stock return history")
     stocks = stocks.sort_values(["permno", "date"]).reset_index(drop=True)
+    if "sic2" in stocks:
+        stocks["sic2"] = pd.to_numeric(stocks["sic2"], errors="coerce")
+        stocks.loc[stocks["sic2"].le(0), "sic2"] = np.nan
     macros = macros.copy()
     macros["date"] = month_end(macros.date)
     check_keys(macros, ("date",), "macro history")
@@ -269,6 +273,8 @@ def prepare_panel(
     eligible = stocks.exchcd.isin((1, 2, 3)) & stocks.market_cap.gt(0)
     if "is_active" in stocks:
         eligible &= stocks.is_active.eq(True)
+    if "securitytype" in stocks:
+        eligible &= stocks.securitytype.eq("EQTY")
     panel = (
         stocks.loc[eligible]
         .drop(columns="ret")
@@ -281,6 +287,23 @@ def prepare_panel(
     panel = panel.merge(
         returns, on=["permno", "target_date"], how="left", validate="one_to_one"
     )
+    if delists is not None and not delists.empty and panel.ret.isna().any():
+        dl = delists.copy()
+        dl["target_date"] = month_end(dl["delistingdt"])
+        dl["delret"] = pd.to_numeric(dl["delret"], errors="coerce")
+        dl = (
+            dl.loc[np.isfinite(dl["delret"]) & dl["delret"].ge(-1.0)]
+            .sort_values(["permno", "delistingdt"])
+            .drop_duplicates(["permno", "target_date"], keep="last")
+        )
+        if not dl.empty:
+            panel = panel.merge(
+                dl[["permno", "target_date", "delret"]],
+                on=["permno", "target_date"],
+                how="left",
+                validate="one_to_one",
+            )
+            panel["ret"] = panel["ret"].fillna(panel.pop("delret"))
     if daily is not None and market is not None and panel.ret.isna().any():
         last_stock_date = stocks.groupby("permno")["date"].max()
         terminal_missing = panel.loc[panel.ret.isna(), ["permno", "target_date"]]
@@ -342,28 +365,35 @@ def prepare_panel(
     )
 
 
-def panel_features(panel, characteristics=CHARACTERISTICS):
-    """Rank each month's characteristics on [-1, 1] and preserve binary {0, 1} flags."""
+def panel_features(panel, characteristics=CHARACTERISTICS, *, binary_mode="zero_one"):
+    """Rank continuous characteristics on [-1, 1] and preserve {0, 1} binary indicators.
+
+    Under `binary_mode='zero_one'` (default), continuous characteristics follow GKX
+    Appendix equation (A.1) on [-1, 1] with missing ranks imputed to 0.0, while the six
+    sparse binary indicators stay in {0, 1} so majority-zero indicators do not take a
+    constant nonzero rank that trees hijack as a pure macro-time-series proxy. Pass
+    `binary_mode='rank_zero'` to rank all 94 features including binaries.
+    """
+    if binary_mode not in {"rank_zero", "zero_one"}:
+        raise ValueError("binary_mode must be 'rank_zero' or 'zero_one'")
     names = list(characteristics)
     require_columns(panel, ("date", *names), "formation panel")
     values = panel[names].replace([np.inf, -np.inf], np.nan).astype(float)
-    binary = [name for name in names if name in BINARY_CHARACTERISTICS]
-    ranked_names = [name for name in names if name not in BINARY_CHARACTERISTICS]
+    if binary_mode == "zero_one":
+        binary = [name for name in names if name in BINARY_CHARACTERISTICS]
+        ranked_names = [name for name in names if name not in BINARY_CHARACTERISTICS]
+    else:
+        binary = []
+        ranked_names = names
     parts = []
     if ranked_names:
         by_month = values[ranked_names].groupby(panel.date, sort=False)
         count = by_month.transform("count")
         ranks = by_month.rank(method="average")
-        # Appendix equation (A.1) matches the empirical normalization.
-        scaled = 2 * ranks / (count + 1) - 1
-        scaled = scaled.fillna(
-            scaled.groupby(panel.date, sort=False).transform("median")
-        ).fillna(0)
+        # Appendix equation (A.1) matches the empirical normalization; missing -> 0.0.
+        scaled = (2 * ranks / (count + 1) - 1).fillna(0.0)
         parts.append(scaled)
     if binary:
-        # Keep pure binary indicators in {0, 1} (missing -> 0) so the majority
-        # zero class does not receive a non-zero monthly rank that leaks macro
-        # time series into tree splits through characteristic-macro interactions.
         parts.append(values[binary].fillna(0.0).clip(0.0, 1.0))
     transformed = pd.concat(parts, axis=1)[names].astype("float32")
     return panel.drop(columns=names).join(transformed)
