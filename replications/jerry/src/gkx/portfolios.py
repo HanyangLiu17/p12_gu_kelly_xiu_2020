@@ -119,6 +119,7 @@ def fixed_portfolio_returns(panel, predictions):
         "target_date",
         "permno",
         "market_cap",
+        "excess_return",
         "sp500",
         "exchcd",
         "sort_bm",
@@ -126,7 +127,17 @@ def fixed_portfolio_returns(panel, predictions):
         "sort_op",
         "sort_mom",
     ]
-    base = panel[needed].copy()
+    if "excess_return" in panel:
+        base = panel[needed].copy()
+    elif {"ret", "rf"} <= set(panel):
+        base = panel.assign(excess_return=panel.ret - panel.rf)[needed].copy()
+    else:
+        # Older exhibit inputs keep realized returns in the separate forecast file.
+        outcomes = predictions[["date", "permno", "excess_return"]].drop_duplicates()
+        outcomes = outcomes.rename(columns={"date": "target_date"})
+        base = panel[[k for k in needed if k != "excess_return"]].merge(
+            outcomes, on=["target_date", "permno"], how="left", validate="1:1"
+        )
     base["date"] = pd.to_datetime(base.date)
     base["target_date"] = pd.to_datetime(base.target_date)
     june = base.loc[base.date.dt.month == 6]
@@ -137,12 +148,13 @@ def fixed_portfolio_returns(panel, predictions):
             {field: _assign(month, field) for field in ("bm", "inv", "op")}
         )
     observed = predictions.pivot(index=["date", "permno"], columns="model", values="prediction")
-    target = predictions[["date", "permno", "excess_return"]].drop_duplicates()
-    observed["actual"] = target.set_index(["date", "permno"]).excess_return
-    models = observed.columns.drop("actual")
+    models = observed.columns
     available = set(observed.index.get_level_values("date"))
+    if not available:
+        raise ValueError("No forecast months for fixed-weight portfolios")
     outputs = []
-    for date, month in base.loc[base.target_date.isin(available)].groupby("target_date", sort=True):
+    totals, counts = np.zeros(len(PORTFOLIOS)), np.zeros(len(PORTFOLIOS), dtype=int)
+    for date, month in base.loc[base.target_date.le(max(available))].groupby("target_date", sort=True):
         month = month.set_index("permno")
         formation = pd.Timestamp(month.date.iloc[0])
         sort_year = formation.year - int(formation.month < 6)
@@ -174,11 +186,22 @@ def fixed_portfolio_returns(panel, predictions):
                     w[small].mean(axis=1, skipna=False) - w[big].mean(axis=1, skipna=False)
                 )
         w["SMB"] = sum(size_spreads) / 3
-        y = observed.loc[date].reindex(w.index).to_numpy(dtype=float, na_value=np.nan)
+        actual = month.excess_return.to_numpy(dtype=float, na_value=np.nan)[:, None]
+        y = (
+            np.column_stack((observed.loc[date].reindex(w.index).to_numpy(dtype=float), actual))
+            if date in available else actual
+        )
         weights = w.to_numpy().T
         aggregates = weights @ np.where(np.isfinite(y), y, 0.0)
         missing = (weights != 0).astype(float) @ (~np.isfinite(y)).astype(float) > 0
         aggregates[missing] = np.nan
+        prior = np.divide(totals, counts, out=np.full(len(counts), np.nan), where=counts > 0)
+        realized = aggregates[:, -1]
+        valid = np.isfinite(realized)
+        totals[valid] += realized[valid]
+        counts[valid] += 1
+        if date not in available:
+            continue
         by_port = pd.DataFrame(aggregates[:, :-1], index=PORTFOLIOS, columns=models)
         tidy = (
             by_port.rename_axis(index="portfolio", columns="model")
@@ -186,6 +209,7 @@ def fixed_portfolio_returns(panel, predictions):
             .melt("portfolio", var_name="model", value_name="predicted")
         )
         tidy["realized"] = tidy.portfolio.map(dict(zip(PORTFOLIOS, aggregates[:, -1])))
+        tidy["prior_mean"] = tidy.portfolio.map(dict(zip(PORTFOLIOS, prior)))
         tidy["date"] = date
         outputs.append(tidy)
     if not outputs:

@@ -102,5 +102,71 @@
     "update/table_08.csv": "98db95c00d73df761b43175ec94386cfdebfb3ef12440b62e5ec3ac9e0c95493",
     "update/table_costs.csv": "82e0b86d58bc30c15cfa852cecdaa311118f6d74c7e8979fe2c73587ba347613",
     "update/validation.csv": "895be56d8df00adf230482a347e8f9562d636d273ca45e8cfc2e6f537fcf70f2"
-  }
+  },
+  "compatible_publications": [
+    {
+      "source_ref": "e5b1873fe26cdc06226003912b3afcdbb645f784",
+      "periods": {
+        "original": {
+          "first_return": "1987-01",
+          "last_return": "2016-12",
+          "forecast_months": 360,
+          "r2_oos_pct": {
+            "OLS": -3.3266222459689354,
+            "OLS-3": 0.2086325969829938,
+            "PLS": 0.3032402365827469,
+            "PCR": 0.365975810073349,
+            "ENet": 0.0154118203398279,
+            "GLM": 0.1452235439168614,
+            "RF": 0.4051320507584388,
+            "GBRT": 0.361929698884067,
+            "NN1": 0.408622235293421,
+            "NN2": 0.4700593675854736,
+            "NN3": 0.5066561875333719,
+            "NN4": 0.5140920961043016,
+            "NN5": 0.4440018783018806
+          },
+          "validation": {
+            "pass": 910,
+            "outside tolerance": 385
+          }
+        },
+        "update": {
+          "first_return": "2017-01",
+          "last_return": "2025-12",
+          "forecast_months": 108,
+          "r2_oos_pct": {
+            "OLS": -0.2347934365412918,
+            "OLS-3": 0.0179576204060172,
+            "PLS": 0.0400903889861359,
+            "PCR": 0.0172506102569802,
+            "ENet": 0.036975291520569,
+            "GLM": 0.0122971522153347,
+            "RF": 0.0218011821190078,
+            "GBRT": 0.026294510741498,
+            "NN1": 0.0095707641775466,
+            "NN2": -0.0018304762830378,
+            "NN3": 0.04035390288043,
+            "NN4": 0.1266452496846093,
+            "NN5": 0.0989781599024186
+          },
+          "validation": {
+            "pass": 9
+          }
+        }
+      },
+      "publication_sha256_lf": {
+        "original/table_01.csv": "6d44a5197bb8129b0895d5fa3e19697854dd5c31cb86c23eca2d8489927f6851",
+        "original/table_07.csv": "a056bae338f3c676ae99b5c8d342999cd662c17089bbd265008504d9c2f08cce",
+        "original/table_08.csv": "99855e5514f0c88fa44f5a39a4bb1d0d8d0dd10098f191ddd0ec00b151f996c1",
+        "original/table_costs.csv": "9c3567954dc7929ee964845b4cbdf3c71c4b4620f1cc26bb127212f80ac3d5c2",
+        "original/validation.csv": "4ae021a9b2c3596d534b8820af3e2e483e65e0a76dc78a112234ee4299ff1acf",
+        "update/table_01.csv": "b5122affd68ad28f698c3a06a15487d1f892e1026dc6c9da3d67fed87bbffa25",
+        "update/table_07.csv": "4ec98b40c3bedefa93ef11fbebbc50cba0d759f0357f4fe36a3d47fc64df7ae1",
+        "update/table_08.csv": "98db95c00d73df761b43175ec94386cfdebfb3ef12440b62e5ec3ac9e0c95493",
+        "update/table_costs.csv": "82e0b86d58bc30c15cfa852cecdaa311118f6d74c7e8979fe2c73587ba347613",
+        "update/validation.csv": "895be56d8df00adf230482a347e8f9562d636d273ca45e8cfc2e6f537fcf70f2"
+      }
+    }
+  ]
 }

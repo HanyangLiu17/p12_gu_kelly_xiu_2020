@@ -2,7 +2,7 @@
 
 FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 
-**Status. The full 507 model-year historical `appendix` replication (1987–2016, 390/390) and update (2017–2025, 117/117), together with the Transaction-Cost Extension (`table_costs.csv` and `figure_costs.png`), are complete and staged in `publication/p12/` (v3 full `appendix` run: 893/1,295 historical checks pass, 402 outside tolerance, 0 missing — up +136 passes from v1's 757/1,295 — and 9/9 update data checks pass).**
+**Reviewed historical results.** Ivonne’s v4 publication contains all 390 original and 117 update model-years. In the original sample 910 of 1,295 prespecified checks pass and 385 fall outside tolerance. All nine update data checks pass. PR 8 corrects full OLS to −3.3266% for 1987–2016. The transaction-cost handoff retains its v3 data provenance.
 
 ## Team
 
@@ -13,43 +13,86 @@ FINM 32800 final project: replication and update of Gu, Kelly, and Xiu (2020).
 | Henry Liu | [HanyangLiu17](https://github.com/HanyangLiu17) |
 | Jiarui Feng | [JiaruiFeng2004](https://github.com/JiaruiFeng2004) |
 
-## Run and compare both replications
+## Reproduce the project
 
-| Course task | Inputs and owner | Output |
+Run these commands at the repository root. Install **uv**, Python 3.12 and either a working TeX Live installation with `latexmk` or Tectonic. On Windows, run the same commands in PowerShell. Each command uses the root `pyproject.toml` and `uv.lock`.
+
+| Goal | One command | Data and computation |
 | --- | --- | --- |
-| `study` | Ivonne's panel, annual training and exhibit modules in `src/gkx_*.py` | Ivonne's six tables and three figures for each period |
-| `jerry_study` | Jerry's independent feature, model and report modules in [replications/jerry](replications/jerry/README.md) | Separate fixture or audited original and update |
-| `study_costs` / `transaction_costs` | Hanyang and Sally's shared cost calculation using Ivonne's freshly assembled / pinned monthly portfolios | Cost scenarios, turnover, returns, figures and source hashes |
-| `team_study` | Both independent studies and the extension from Ivonne's output | One directory containing `ivonne/`, `jerry/`, `transaction_costs/`, `comparison/`, an index and a ChartBook manifest |
-| `team_collect` | Ivonne's reviewed exhibits, Jerry's exported or final tables, and the pinned cost run | Same directory layout, using existing historical estimates |
-| `team_site` | The collected results and an executable data tour | Joint ChartBook with underlying dataframes, charts and notebook |
-| `team_report` | Same verified inputs as `team_collect` | One LaTeX PDF with the original sample, update, cost extension and an independent Table 1 appendix |
-| `jerry_ridge` (optional) | Jerry’s independent annual panel and validation dates | [Two ridge specifications and paired benchmark scores](extension/jerry_ridge/README.md), in a separate directory |
-| `review_report` | Reviewed historical aggregates and the cost extension | Course LaTeX PDF, with original and update coverage |
+| Rebuild the reviewed historical report, economic results and ChartBook | `uv run --locked --python 3.12 python -m doit review_site` | Uses the repository’s real 1987–2025 aggregate exhibits. PR 8 supplies revised full OLS. PR 7’s 12 cost portfolios use the audited monthly handoff. Output opens at `_output/reviewed-site/index.html`. |
+| Exercise both engines, selection, extension, PDF and site locally | `uv run --locked --python 3.12 python -m doit mode=fixture reproduce` | Fits all 13 models for each author over two synthetic forecast years. No WRDS or cluster account is required. |
+| Refit the original and update from data | `uv run --locked --python 3.12 python -m doit mode=historical end=2025-12 reproduce` | Obtains licensed inputs via the user's WRDS login and public sources, prepares one panel, runs 507 model-years per author and assembles the selected portfolios. |
+| Run the repository checks, offline two-engine demonstration and reviewed historical publication | `uv run --locked --python 3.12 python -m doit` | Runs both test suites and produces separately labeled historical and synthetic reports. |
 
-From a clean clone, run the course workflow with Python 3.12 and uv. The default fits both offline fixtures, runs both test suites and builds their shared output. The fixture studies use different generated securities and dates.
+The first invocation installs the locked Python dependencies. Full retraining needs sufficient disk, RAM and runtime for the expanding panel, plus working WRDS and public-source access unless a prepared directory is supplied. Set `WRDS_USERNAME` and configure libpq authentication before a licensed pull. The historical command runs locally by default. Its completion time depends on the hardware, resource limits and data access. The group used both local/server compute and Midway. The instructor can use their own machine without access to a group member’s commercial server.
+
+### Where each task runs
+
+1. `unified_data` verifies or constructs Ivonne’s dated, ranked stock-month panel, computes its fingerprint and writes an immutable plan. Use `prepared=/path/to/prepared` to reuse an authorized prepared copy or `snapshot=/path/to/raw` to build from a WRDS export. The run records the eligible universe, raw coverage and return dates once for both implementations.
+2. `unified_fit` runs Ivonne’s estimators in `src/gkx_models.py` and Jerry’s estimators in `replications/jerry/src/gkx/`. Each writes a separate annual directory with forecasts, ablations, selected parameters and a receipt. New fits retain their weights. Jerry’s training keeps restartable validation candidates, ablation progress, and optimizer state for accelerated ENet/GLM fits. The C++ spline/tree and optional CUDA backends must pass their fold checks. Numerical tolerances and Table 1 score accumulation use double precision where specified.
+3. `reproduce` verifies the forecast keys, input identity, finite forecasts, importance, and reported convergence. It selects an entire stock-forecast vector for a model-year. Both independent sets of results remain available. Selected stock forecasts generate the six tables, three research figures, monthly holdings-based returns and turnover, including the December-to-January update transition. Hanyang and Sally’s PR 7 then consumes these monthly portfolios, counts and Table 8. Its receipt hashes identify the exact inputs.
+4. The selected PDF, executed data tours and three ChartBook catalogs are available under the path recorded in `_output/unified-historical/current.json` (or `unified-fixture`). Open `site/index.html` or `report.pdf`. Inspect `authors/{jerry,ivonne}/`, `model_year_selection.csv`, `candidates.csv`, `stock_history_benchmark.csv` and `comparison_to_paper.csv`. The last file aligns up to 1,285 paper cells across six exhibits per period. Update-period paper values are blank. If both sources fail a model-year, the attempt writes partial tables, coverage and the comparison to `audits/` and reports its location in `latest_attempt.json`. The previous complete release remains accessible.
+
+### Selection and benchmarks
+
+The primary historical replication comparisons for each author remain independent. The optional combined historical estimate is calibrated against the published evidence. GKX Table 1 reports pooled 1987–2016 statistics for all stocks, the largest 1,000 and the smallest 1,000. The authors do not print a year-by-year target. For each model, the default `policy=paper` minimizes the mean absolute gap in percentage points from these three **pooled** scores. It adds annual sums of squared errors and benchmark sums before division. An exact nearest-neighbor search over two halves of the eligible annual switches finds the global minimum up to numerical ties. A documented annual reference, supplied with `annual_targets=path.csv` and columns `year,model,universe,r2_oos_pct,source`, overrides the pooled choice for that year. Original-window calibration uses realized sample outcomes and is retrospective. Its reported closeness cannot establish independent out-of-sample performance.
+
+For the update, or for every year with `policy=validation`, compare pre-test validation MSE when both scores use matching samples. In a tie or when comparable losses are unavailable, choose Ivonne. If only one candidate is eligible, use it. The update supplies no paper targets. An original model missing an entire year from both sources cannot be calibrated against the full 30 years. The independent audit includes available outputs with reported convergence failures, explicitly flagged.
+
+Table 1 follows GKX’s zero excess-return benchmark for individual stocks. The supplemental `stock_history_benchmark.csv` scores both authors and the selected forecasts against each stock’s strictly prior, expanding observed mean, with matched sample counts. Table 5 uses each portfolio’s strictly prior expanding mean for both authors. Its `r2_oos_pct` and `prior_mean_r2_pct` agree. `zero_r2_oos_pct` reports the sensitivity. Each benchmark uses returns observed before the forecast month. The smoothing period for the portfolio mean is a project choice. Table 8 uses the paper’s log drawdown for replication checks and records simple drawdown and full two-way turnover separately.
+
+### Run locally, on Midway or across machines
+
+Local concurrency defaults to one annual author worker. `parallel=2 jobs=4` permits two workers, with four CPU threads per worker. Each concurrent fit can hold a large annual feature matrix. `worker_timeout=3600` enforces a one-hour limit **per model-year** locally and continues with the other work. On Midway, run this inside a login session with Slurm, a shared project directory, the locked environment and an authorized prepared panel. The driver waits for both arrays and then publishes the results. An allocation for the driver is advisable when panel preparation or final assembly is large.
 
 ```bash
-uv sync --locked --python 3.12
-uv run --locked python -m doit
+uv run --locked --python 3.12 python -m doit mode=historical backend=slurm prepared=/path/to/prepared slurm_account=finm32800 slurm_partition=caslake slurm_memory=48G walltime=12:00:00 parallel=4 jobs=4 reproduce
 ```
 
-Open `_output/team-fixture/index.html`. For historical tables already exported from Midway, use the following command. A handoff archive enables checks against Ivonne's publication. An optional `jerry_status=/path/to/gkx-midway-status.json` incorporates a timestamped Midway status snapshot.
+Choose resources for the actual cluster. To request a CUDA allocation, configure a GPU partition and pass `device=cuda slurm_gres=gpu:1`. With Slurm, `parallel` limits concurrent allocations per author. Local workers or Slurm arrays can resume verified shards. Follow the foreground log or use a second terminal.
 
 ```bash
-uv run --locked python -m doit jerry_tables=/path/to/tables.zip handoff=/path/to/gkx_handoff_final_v3.zip team_output=_output/team-review team_report team_site
+uv run --locked python scripts/team/unified_status.py _output/unified-historical --watch 30
 ```
 
-The historical command also writes `_output/team-report/report.pdf`. LaTeX uses a working TeX Live installation or Tectonic.
-
-For full independent historical computation, produce the signed Jerry campaign using its launcher and repair jobs; the original and update periods are rendered from its checked models. Ivonne's `study` uses her own prepared panel. The combined PyDoit entry point accepts both, retains the original period stocks and update stocks for each implementation, and gathers the tables after both have finished. Execute this heavy step on a compute node or workstation. The `appendix` profile and `GKX_NN_MACRO_SCALE=0` identify Ivonne's v3 run.
+For independent machines, check out the same commit and copy the same prepared directory through an authorized channel. Run `uv run --locked python -m doit mode=historical prepared=/path/to/prepared unified_data` on each machine. Its output gives that machine’s plan path. The following example assigns one forecast year/model to each location. Omit `GLM` or `NN5` to run the entire author-year. Use the Python environment in which the locked project is installed.
 
 ```bash
-export GKX_NN_MACRO_SCALE=0
-uv run --locked --with-requirements scripts/team/jerry-requirements.txt python -m doit mode=historical profile=appendix end=2025-12 prepared=/path/to/ivonne-prepared output=/path/to/ivonne-run jerry_run=/path/to/latest-run jerry_repair=/path/to/gkx-repair-v1 jerry_final=/path/to/gkx-repair-v1/final team_output=_output/team-historical team_study
+uv run --locked python src/gkx_unified.py worker /path/to/local-plan.json jerry 2006 GLM
+uv run --locked python src/gkx_unified.py worker /path/to/other-plan.json ivonne 2006 NN5
 ```
 
-The root `uv.lock` is part of Ivonne's historical checkpoint fingerprint. The Jerry tasks load their two pinned PDF and WRDS drivers when needed while preserving that fingerprint. The default ChartBook continues to consume Ivonne's tables. Jerry's catalog uses the names and score conventions of his implementation. The cross-check retains both observation counts, flags nonconverged fits, and only computes Table 1 differences on complete matching calendars. The two implementations can select different stock-months within those calendars.
+Collect each machine's author/year/model directories intact under one directory per author. The following command imports compatible results, retrains missing or rejected shards locally, selects and builds the report. An old native forecast needs evidence from its original manifest that it used this prepared panel. An aggregate `tables.zip` or monthly handoff can document an independent result but cannot reconstruct stock-level forecasts for the combined exercise.
+
+```bash
+uv run --locked python -m doit mode=historical prepared=/path/to/prepared action=resume jerry_source=/path/to/jerry ivonne_source=/path/to/ivonne reproduce
+```
+
+Use `action=forecasts` to restrict the run to supplied predictions. `action=weights` uses trusted local weights, fitted transforms and ablations; transfer of student-trained historical weights is a separate delivery. New files are hash-checked. A missing candidate falls back to the other implementation. No private server or personal SSH key is embedded in the reproduction command.
+
+### Bring the local checkout up to the Midway snapshot
+
+From the new checkout, the following command uses the same OpenSSH destination as VS Code. It reads the live campaign ledger and copies the most recent completed table archive matching its signature. Replace `my-midway-alias` with the actual Midway alias, or omit `--host my-midway-alias` for the repository’s configured RCC account. SSH may request Duo. The computer running this command receives the files.
+
+```bash
+uv run --locked python scripts/team/sync_midway.py --host my-midway-alias --tables
+```
+
+The dated reference in `data_manual/gkx/midway_status_20261210.json` records 455/507 completed model-years, 40 submitted and 12 blocked at 07:39:52 Chicago time on December 10. The 07:38:58 quality check accepted 436. The available December 9 table export covers 452, and the controller’s additional completed preparation task explains its display of 456 DONE. Fresh downloaded tables and current job IDs stay in `_output/midway-sync/`. To reproduce the six-table comparison using the unchanged Jerry export and the v4 Ivonne publication:
+
+```bash
+uv run --locked python scripts/team/archived_comparison.py /path/to/tables.zip _output/historical-comparison.csv
+```
+
+Archived Table 5 zero-baseline values, Table 3 lag differences and Table 8 turnover conventions are labeled. Empty model columns denote missing full-period runs.
+
+### Course publication
+
+The root `dodo.py`, `chartbook.toml` and `pyproject.toml` define the run graph, dataframes/charts/notebooks and locked environment. CI runs the offline checks. The manual Pages workflow renders the reviewed aggregate publication by default. For a completed combined historical run, `stage_selected_publication` stages the aggregate inputs under `_output/selected-publication`. The group may review and commit those files as `publication/selected/`, then choose `selected` in the Pages workflow. This staging task copies aggregate report inputs only. Environments, raw stocks, annual forecasts and model weights remain local. The instructor grades the state of `main` 24 hours before the presentation. [Course rubric](https://finm-32800.github.io/FinalProject/final_project_rubric.html)
+
+### Independent legacy entry points
+
+Ivonne’s original `study`, Jerry’s `jerry_study`, and `team_collect` remain available for comparing archived independent vintages. To import a real Jerry table export alongside the published Ivonne results, run `uv run --locked python -m doit jerry_tables=/path/to/tables.zip team_collect`. Jerry’s optional ridge extension and the independent campaign tools live in `extension/jerry_ridge/` and `scripts/team/`.
 
 ## Research question
 
@@ -336,7 +379,7 @@ CIZ. Monthly observations take precedence. Other gaps stay missing.
 Table 5 uses the expanding mean of portfolio returns observed before each
 forecast month (`prior_mean_r2_pct`). The paper describes a naïve constant
 forecast and leaves its estimation window unspecified. The export also includes
-the zero-benchmark score (`r2_oos_pct`). Table 3 and
+the zero-benchmark score (`zero_r2_oos_pct`). Table 3 and
 Table 8 use a three-month HAC bandwidth. Portfolio results report their
 paired-month counts. They rescale observed holdings within a leg when at least
 95% of the formation weight has realized returns. The same minimum applies to

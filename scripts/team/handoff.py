@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -31,6 +32,24 @@ TABLES = (1, 3, 4, 5, 7, 8)
 
 def audit(handoff, publication):
     published = json.loads((publication / "run_summary.json").read_bytes())
+    # Check this historical archive against its audited build even after a code update.
+    pin = publication / "transaction_cost_inputs"
+    audited = (
+        json.loads((pin / "handoff_audit.json").read_bytes())
+        if (pin / "handoff_audit.json").is_file()
+        else {}
+    )
+    with Path(handoff).open("rb") as stream:
+        is_pinned = hashlib.file_digest(stream, "sha256").hexdigest() == audited.get(
+            "archive_sha256"
+        )
+    exhibit_periods = published["periods"]
+    if is_pinned:
+        sys.path.insert(0, str(ROOT / "src"))
+        from gkx_cost_inputs import load_cost_baseline
+
+        _, baseline = load_cost_baseline(pin, publication=publication)
+        exhibit_periods = baseline["periods"]
     records = []
     with ZipFile(handoff) as archive:
         names = archive.namelist()
@@ -40,7 +59,9 @@ def audit(handoff, publication):
         prefix = manifests[0][: -len("run_summary.json")]
         actual = json.loads(archive.read(manifests[0]))
         for field in ("sample", "profile", "committed_end_return", "periods"):
-            if actual[field] != published[field]:
+            if actual[field] != (
+                exhibit_periods if field == "periods" else published[field]
+            ):
                 raise ValueError(f"Handoff and publication differ on {field}")
         for field, filename in {
             "model_sha256": "src/gkx_models.py",
@@ -49,9 +70,10 @@ def audit(handoff, publication):
             "uv_lock_sha256": "uv.lock",
         }.items():
             if (
-                hashlib.sha256((ROOT / filename).read_bytes()).hexdigest()
-                != actual["forecast_inputs"][field]
-            ):
+                audited["pinned_code_sha256"][filename]
+                if is_pinned
+                else hashlib.sha256((ROOT / filename).read_bytes()).hexdigest()
+            ) != actual["forecast_inputs"][field]:
                 raise ValueError(f"Training input hash differs for {filename}")
         for period in ("original", "update"):
             spec = actual["periods"][period]
@@ -161,7 +183,7 @@ def audit(handoff, publication):
             np.testing.assert_array_equal(realized, table1.stock_months)
             np.testing.assert_allclose(
                 table1.r2_oos_pct,
-                [spec["r2_oos_pct"][m] for m in table1.index],
+                [published["periods"][period]["r2_oos_pct"][m] for m in table1.index],
                 atol=1e-10,
             )
             validation = (
@@ -169,7 +191,7 @@ def audit(handoff, publication):
                 .status.value_counts()
                 .to_dict()
             )
-            if validation != spec["validation"]:
+            if validation != published["periods"][period]["validation"]:
                 raise ValueError(f"{period} validation counts differ")
             records.append(
                 dict(

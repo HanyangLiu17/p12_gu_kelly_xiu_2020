@@ -255,7 +255,7 @@ def _table5(p, f):
             "regularized regressions, tree models and five neural networks. The suffix +H denotes Huber loss.",
             "Panel A contains the S&P 500 and five factor portfolios. Panel B reports the corresponding stock",
             "groups sorted independently on size and book-to-market, investment, profitability or momentum.",
-            "The benchmark predicts zero excess return.",
+            "The benchmark is the expanding mean of portfolio returns observed before the forecast month.",
         ],
         20,
         1239,

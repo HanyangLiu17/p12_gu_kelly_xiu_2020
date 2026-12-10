@@ -34,6 +34,15 @@ def load_status(path):
     rows = {}
     if text.lstrip().startswith("{"):
         snapshot = json.loads(text)
+        if "tasks" in snapshot and "controller_poll_utc" in snapshot:
+            for key, record in snapshot["tasks"].items():
+                year, model = key.split("/")
+                rows[int(year), model] = {
+                    "ledger": record["state"],
+                    "job": record.get("job"),
+                    "reason": record.get("reason"),
+                }
+            return rows,snapshot["controller_poll_utc"]
         jobs = {
             j["job"]: j["state"] for j in (snapshot.get("slurm") or {}).get("jobs", [])
         }

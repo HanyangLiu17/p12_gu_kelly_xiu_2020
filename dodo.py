@@ -128,13 +128,7 @@ EXHIBIT_PATHS = [
 DOIT_CONFIG = {
     "backend": "sqlite3",
     "dep_file": str(ROOT / f".doit-db-{MODE}.sqlite"),
-    "default_tasks": (
-        ["tests", "jerry_tests", "team_study", "transaction_costs"]
-        if MODE == "fixture"
-        else ["tests", "team_study"]
-        if get_var("jerry_run") and get_var("jerry_repair")
-        else ["tests", "study_costs"]
-    ),
+    "default_tasks": ["tests", "jerry_tests", "review_site", "reproduce"] if MODE == "fixture" else ["reproduce"],
 }
 
 
@@ -819,3 +813,147 @@ def task_team_site():
         )
 
     return {"task_dep": ["team_collect"], "actions": [render], "verbosity": 2}
+
+
+def _unified_command(step):
+    """Translate PyDoit variables into a portable local or Slurm run."""
+    work = Path(
+        get_var("unified_output", config("OUTPUT_DIR") / f"unified-{MODE}")
+    ).resolve()
+    args = [
+        sys.executable,
+        "-u",
+        str(SRC / "gkx_unified.py"),
+        step,
+        "--output",
+        str(work),
+        "--snapshot",
+        str(SNAPSHOT),
+        "--public",
+        str(PUBLIC),
+        "--end",
+        END,
+        "--profile",
+        get_var("profile", "appendix"),
+        "--device",
+        DEVICE,
+        "--jobs",
+        JOBS,
+        "--policy",
+        get_var("policy", "paper"),
+        "--action",
+        get_var("action", "train"),
+        "--backend",
+        get_var("backend", "local"),
+        "--timeout",
+        get_var("worker_timeout", "0"),
+        "--parallel",
+        get_var("parallel", "1"),
+        "--cost-bps",
+        COST_BPS,
+    ]
+    if MODE == "fixture":
+        args.append("--fixture")
+    for k in (
+        "prepared",
+        "jerry_source",
+        "ivonne_source",
+        "annual_targets",
+        "slurm_account",
+        "slurm_partition",
+        "walltime",
+        "slurm_memory",
+        "slurm_gres",
+    ):
+        val = get_var(k)
+        if val:
+            args.extend(["--" + k.replace("_", "-"), str(val)])
+    # The plan path includes user parameters so simultaneous choices never overwrite one another.
+    plan_key = hashlib.sha256(json.dumps(args[4:]).encode()).hexdigest()[:18]
+    return [*args, "--plan-record", str(work / "requests" / (plan_key + ".json"))]
+
+
+def task_unified_data():
+    """Pull or reuse one canonical panel, verify its checksums and register the run."""
+    return {"actions": [_unified_command("data")], "uptodate": [False], "verbosity": 2}
+
+
+def task_unified_fit():
+    """Fit both candidates on the common panel or accept transported checkpoints."""
+    return {
+        "actions": [_unified_command("fit")],
+        "task_dep": ["unified_data"],
+        "uptodate": [False],
+        "verbosity": 2,
+    }
+
+
+def task_reproduce():
+    """Select complete model-years, run the cost extension, compile LaTeX and build ChartBook."""
+    return {
+        "actions": [_unified_command("publish")],
+        "task_dep": ["unified_fit"],
+        "uptodate": [False],
+        "verbosity": 2,
+    }
+
+
+def task_stage_selected_publication():
+    """Stage the complete historical aggregate report inputs for optional Pages review."""
+    source_dir = Path(
+        get_var("unified_output", config("OUTPUT_DIR") / "unified-historical")
+    )
+    target = Path(
+        get_var("publication_output", config("OUTPUT_DIR") / "selected-publication")
+    )
+
+    def stage():
+        from tempfile import TemporaryDirectory
+        from gkx_transaction_costs import OUTPUT_FILES
+        from gkx_unified_data import digest, load
+
+        source = Path(load(source_dir / "current.json")["results"])
+        meta = load(source / "run_summary.json")
+        if (
+            not meta.get("historical", True)
+            or "update" not in meta["periods"]
+            or "selection_policy" not in meta
+        ):
+            raise ValueError(
+                "This Pages target requires a complete selected historical study and update"
+            )
+        verified = load(source / "complete.json")
+        required = [
+            "run_summary.json",
+            "model_year_selection.csv",
+            "candidates.csv",
+            "comparison_to_paper.csv",
+            "stock_history_benchmark.csv",
+        ]
+        required.extend(
+            f"{period}/{name}" for period in meta["periods"] for name in REPORT_INPUTS
+        )
+        required.extend("transaction_costs/" + n for n in OUTPUT_FILES)
+        # Build a new staging directory so an incomplete export cannot become a release.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            if all(
+                (target / n).is_file() and digest(target / n) == digest(source / n)
+                for n in required
+            ):
+                print(f"Reused {target}")
+                return
+            raise FileExistsError(f"Choose a new publication_output or review {target}")
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            ready = Path(tmp) / "publication"
+            ready.mkdir()
+            for name in required:
+                item = source / name
+                if name in verified and digest(item) != verified[name]:
+                    raise ValueError(f"Selected output checksum mismatch: {name}")
+                (ready / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(item, ready / name)
+            ready.rename(target)
+        print(target)
+
+    return {"actions": [stage], "verbosity": 2, "uptodate": [False]}

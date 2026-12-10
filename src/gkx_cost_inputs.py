@@ -710,9 +710,15 @@ def load_cost_baseline(directory, *, publication=None):
     ):
         raise ValueError("Aggregate pin audit provenance disagrees")
     summary = json.loads((publication / "run_summary.json").read_text(encoding="utf-8"))
-    for key in ("sample", "profile", "periods", "committed_end_return"):
+    for key in ("sample", "profile", "committed_end_return"):
         if summary[key] != metadata[key]:
             raise ValueError(f"Publication run summary disagrees: {key}")
+    # PR 8 revises full OLS, which is absent from the 12 cost portfolios.
+    # Accept only explicitly pinned exhibit versions; keep v3 handoff hashes intact.
+    publications = [metadata, *metadata.get("compatible_publications", [])]
+    version = next((v for v in publications if v["periods"] == summary["periods"]), None)
+    if version is None:
+        raise ValueError("Publication run summary disagrees: periods")
     frame = pd.read_csv(
         directory / BASELINE_FILE,
         float_precision="round_trip",
@@ -727,7 +733,7 @@ def load_cost_baseline(directory, *, publication=None):
             "table_costs.csv",
             "validation.csv",
         ):
-            expected = metadata["publication_sha256_lf"][f"{period}/{name}"]
+            expected = version["publication_sha256_lf"][f"{period}/{name}"]
             if _canonical_hash(publication / period / name) != expected:
                 raise ValueError(f"{period}: published {name} digest disagrees")
         table8 = publication / period / "table_08.csv"

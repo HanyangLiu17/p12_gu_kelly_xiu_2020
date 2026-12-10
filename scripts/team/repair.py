@@ -23,13 +23,16 @@ ACCEL = HERE.parents[1] / "replications/jerry/acceleration"
 sys.path.insert(0, str(ACCEL))
 
 
-def install_search(work, lib, settings, log):
-    import resume_fit
+def install_search(work, lib, settings, log, *, cache=None):
+    if cache is None:
+        import resume_fit
+        resume_fit.enable(work / "baseline")
+    else:
+        resume_fit = cache
     from gkx import models, training
     from native import qualify_spline, spline, tree_backend
     from proximal import SplineDesign, solve
 
-    resume_fit.enable(work / "baseline")
     baseline_search = training.fit_best
 
     def search(name, xt, yt, xv, yv, candidates, three, profile, debug, seed, device):

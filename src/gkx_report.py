@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -451,6 +452,27 @@ def write_report(output, appendix=None):
         ),
         _latex(_update_text(manifest)),
     ]
+    if "selection_policy" in manifest:
+        selection = manifest["selection_policy"]
+        body.extend(
+            [
+                r"\section*{Model-year selection}",
+                _latex(selection["label"]),
+                _latex(selection["description"]),
+            ]
+        )
+        if (output / "model_year_selection.csv").is_file():
+            recorded = pd.read_csv(output / "model_year_selection.csv")
+            recorded["period"] = recorded.year.le(
+                int(manifest["original_end"][:4])
+            ).map({True: "Original", False: "Update"})
+            counts = (
+                recorded.groupby(["period", "source", "rule"])
+                .size()
+                .rename("model-years")
+                .reset_index()
+            )
+            body.append(counts.to_latex(index=False, escape=True))
     if "snapshot_manifest" in manifest:
         body.insert(
             -1,
@@ -506,6 +528,8 @@ def write_report(output, appendix=None):
                 "grid applied per traded dollar."
             ),
         )
+        if "selection_policy" in manifest:
+            body.append(_latex("The appendix grid describes Ivonne’s candidates. Jerry’s candidates use his Midway configuration. The selection ledger records which supplied each annual forecast."))
         if grid_note := _component_grid_text(output):
             body.insert(-1, _latex(grid_note))
         if (
@@ -655,6 +679,35 @@ def matching_summary(checks):
     return (
         ", ".join(f"{count} {status}" for status, count in sorted(checks.items())) + "."
     )
+
+
+def _execute_tour(notebook, staging, filename):
+    """Run every cell with the locked interpreter, including on nodes without local TCP."""
+    path = staging / filename
+    nbformat.write(notebook, path)
+    runner = Path(__file__).resolve().parents[1] / "scripts/team/catalogue.py"
+    def run_without_socket():
+        subprocess.run([sys.executable, str(runner), filename], cwd=staging, check=True)
+    try:
+        if hasattr(socket,"if_nameindex"):
+            socket.if_nameindex()
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1",0))
+    except PermissionError:
+        run_without_socket()
+        return path
+    try:
+        NotebookClient(
+            notebook, timeout=45, kernel_name="python3",
+            resources={"metadata": {"path": str(staging)}},
+        ).execute()
+    except (PermissionError, RuntimeError) as exc:
+        if not isinstance(exc, PermissionError) and "before replying to kernel_info" not in str(exc):
+            raise
+        run_without_socket()
+    else:
+        nbformat.write(notebook, path)
+    return path
 
 
 def _notebook(staging, manifest, period, *, unified=False):
@@ -883,15 +936,7 @@ def _notebook(staging, manifest, period, *, unified=False):
                 "full-turnover input and the common-calendar net-return engine."
             )
         ]
-    NotebookClient(
-        notebook,
-        timeout=45,
-        kernel_name="python3",
-        resources={"metadata": {"path": str(staging)}},
-    ).execute()
-    path = staging / "data_tour.ipynb"
-    nbformat.write(notebook, path)
-    return path
+    return _execute_tour(notebook, staging, "data_tour.ipynb")
 
 
 def _cost_notebook(staging):
@@ -1009,18 +1054,10 @@ def _cost_notebook(staging):
             ),
         ]
     )
-    NotebookClient(
-        notebook,
-        timeout=45,
-        kernel_name="python3",
-        resources={"metadata": {"path": str(staging)}},
-    ).execute()
-    path = staging / "cost_tour.ipynb"
-    nbformat.write(notebook, path)
-    return path
+    return _execute_tour(notebook, staging, "cost_tour.ipynb")
 
 
-def _catalog_manifest(source, destination, *, extension=False, unified=False):
+def _catalog_manifest(source, destination, *, extension=False, unified=False, selected=False):
     """Retain a self-contained manifest subset for each site catalog.
 
     The root manifest is the registration source of truth. Generate a
@@ -1043,6 +1080,8 @@ def _catalog_manifest(source, destination, *, extension=False, unified=False):
             keep = is_extension or key in {"", "project", "scripts"}
         else:
             keep = not is_extension and (not unified or not old_cost)
+        if key in {"dataframes.model_year_selection", "dataframes.forecast_candidates"}:
+            keep = selected and not extension
         if keep:
             result.append(chunk)
     destination.write_text("".join(result), encoding="utf-8")
@@ -1090,6 +1129,17 @@ def write_site(output, manifest_path, destination):
     chartbook_command = str(chartbook) if chartbook.is_file() else "chartbook"
     destination.mkdir(parents=True, exist_ok=True)
     links = []
+    selected = "selection_policy" in manifest and (output / "model_year_selection.csv").is_file()
+    audit_files = ("model_year_selection.csv","candidates.csv") if selected else ()
+    if (output/"stock_history_benchmark.csv").is_file():
+        shutil.copyfile(output/"stock_history_benchmark.csv",destination/"stock_history_benchmark.csv")
+        links.append('<li><a href="stock_history_benchmark.csv">Stock forecasts against each stock’s historical mean</a></li>')
+    if (output/"comparison_to_paper.csv").is_file():
+        shutil.copyfile(output/"comparison_to_paper.csv",destination/"comparison_to_paper.csv")
+        links.append('<li><a href="comparison_to_paper.csv">Jerry, Ivonne, selected estimates and paper references</a></li>')
+    for filename in audit_files:
+        shutil.copyfile(output / filename, destination / filename)
+        links.append(f'<li><a href="{filename}">{filename}</a></li>')
     for period in manifest["periods"]:
         with tempfile.TemporaryDirectory(prefix="gkx-chartbook-") as path:
             staging = Path(path) / f"gkx_{period}"
@@ -1098,6 +1148,10 @@ def write_site(output, manifest_path, destination):
                 if unified and file == "table_costs.csv":
                     continue
                 shutil.copyfile(output / period / file, staging / file)
+            for filename in audit_files:
+                records = pd.read_csv(output / filename)
+                info = manifest["periods"][period]
+                records.loc[records.year.between(int(info["first_return"][:4]),int(info["last_return"][:4]))].to_csv(staging/filename,index=False)
             macro_csv = staging / "table_04.csv"
             macro = pd.read_csv(
                 macro_csv, index_col="variable", dtype=str, keep_default_na=False
@@ -1118,7 +1172,7 @@ def write_site(output, manifest_path, destination):
             for chart, (image_path, caption) in charts.items():
                 _chart_html(staging, chart, image_path, caption)
             _catalog_manifest(
-                manifest_path, staging / "chartbook.toml", unified=unified
+                manifest_path, staging / "chartbook.toml", unified=unified, selected=selected
             )
             (staging / "README.md").write_text(
                 f"# {period.title()} period\n\n{manifest['sample']} "
@@ -1131,7 +1185,7 @@ def write_site(output, manifest_path, destination):
                 destination / period / "data_tour.zip", "w", compression=ZIP_DEFLATED
             ) as bundle:
                 bundle.write(notebook, notebook.name)
-                for name in TOUR_INPUTS:
+                for name in (*TOUR_INPUTS,*audit_files):
                     if unified and name == "table_costs.csv":
                         continue
                     bundle.write(staging / name, name)
@@ -1191,6 +1245,8 @@ def write_site(output, manifest_path, destination):
     shutil.copyfile(output / "run_summary.json", destination / "run_summary.json")
     label = f"{manifest['sample']} · {profile} profile"
     finding = _update_text(manifest)
+    if selected:
+        finding = manifest["selection_policy"]["description"] + " " + finding
     (destination / "llms.txt").write_text(
         "# Empirical Asset Pricing via Machine Learning\n\n"
         f"> {label}\n\n"

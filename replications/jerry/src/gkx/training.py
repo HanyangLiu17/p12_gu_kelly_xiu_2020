@@ -13,7 +13,6 @@ import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
 
-from settings import START_DATE
 
 from .models import (
     DEBUG_BATCH_SIZE,
@@ -164,6 +163,7 @@ def train_year(
     device="cpu",
     validation_years=None,
     grid=None,
+    start_year=None,
 ):
     """Write output/<return-year>/<model>/{fit.json,checkpoint.pkl,predictions.csv,importance.csv}.
 
@@ -185,7 +185,11 @@ def train_year(
     width = (1 if debug else 12) if validation_years is None else validation_years
     if not isinstance(width, int) or width <= 0:
         raise ValueError("validation_years must be a positive integer")
-    start = int(pd.to_datetime(panel.target_date).dt.year.min()) if debug else START_DATE.year
+    if start_year is None and not debug:
+        from settings import START_DATE
+
+        start_year = START_DATE.year
+    start = int(start_year or pd.to_datetime(panel.target_date).dt.year.min())
     year = int(year)
     tr, va, te = split(panel, year, width, start)
     industries = (

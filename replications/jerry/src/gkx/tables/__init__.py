@@ -14,12 +14,14 @@ DECILES = ["Low(L)", *map(str, range(2, 10)), "High(H)", "H-L"]
 RISK = ["Max DD(%)", "Max 1M loss(%)", "Turnover(%)", "Mean ret.", "FF5+Mom α", "t(α)", "R²", "IR"]
 
 
-def predictive_r2(realized, predicted):
-    """Equation (19), percent, relative to a zero-excess-return forecast."""
-    valid = np.isfinite(realized) & np.isfinite(predicted)
+def predictive_r2(realized, predicted, benchmark=0.0):
+    """Percentage predictive R² on the observations shared by forecast and benchmark."""
+    realized, predicted, benchmark = np.broadcast_arrays(realized, predicted, benchmark)
+    valid = np.isfinite(realized) & np.isfinite(predicted) & np.isfinite(benchmark)
     y = np.asarray(realized)[valid]
     error = y - np.asarray(predicted)[valid]
-    denominator = y @ y
+    reference = y - benchmark[valid]
+    denominator = reference @ reference
     return 100 * (1 - (error @ error) / denominator) if denominator else np.nan
 
 
@@ -88,7 +90,7 @@ def fixed_accuracy(monthly):
     out = pd.DataFrame(index=PORTFOLIOS, columns=MODELS[1:], dtype=float)
     for (portfolio, model), part in monthly.groupby(["portfolio", "model"], observed=True):
         if model in out.columns:
-            out.loc[portfolio, model] = predictive_r2(part.realized, part.predicted)
+            out.loc[portfolio, model] = predictive_r2(part.realized, part.predicted, part.prior_mean)
     return out
 
 

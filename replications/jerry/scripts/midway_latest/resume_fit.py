@@ -4,11 +4,11 @@ import copy
 import pickle
 import time
 import numpy as np
-from common import events
-from wrds_format import staged
 
 
 def store(path, obj):
+    from wrds_format import staged
+
     with staged(path) as tmp, tmp.open("wb") as f:
         pickle.dump(obj, f, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -33,13 +33,28 @@ def glm_design(x):
     return knots, basis
 
 
-def enable(work):
+def enable(work, *, log=None, cache=None):
+    """Use the frozen Midway storage by default or portable atomic callbacks."""
+    import hashlib
+    if log is None:
+        from common import events
+    else:
+        events = log
+    if cache is None:
+        def read_state(path):
+            return load(path)
+
+        def write_state(path, value):
+            store(path, value)
+    else:
+        read_state, write_state = cache.load, cache.store
     from gkx import training
     from gkx.models import GradientBoostingRegressor
 
     original = training.fit_best
     from pathlib import Path
-    from common import digest
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
     import gkx.models
 
     compatible = (
@@ -58,7 +73,7 @@ def enable(work):
     def fit_best(name, xt, yt, xv, yv, candidates, three, profile, debug, seed, device):
         all_done = work / "selected.pkl"
         if all_done.is_file():
-            return load(all_done)
+            return read_state(all_done)
         if not compatible or name in ("PLS", "PCR", "OLS", "OLS-3"):
             result = original(
                 name, xt, yt, xv, yv, candidates, three, profile, debug, seed, device
@@ -83,7 +98,7 @@ def enable(work):
                         stage = work / f"boost-{i}.pkl"
                         p = group[0]
                         clf = (
-                            load(stage)
+                            read_state(stage)
                             if stage.exists()
                             else GradientBoostingRegressor(
                                 loss="huber",
@@ -100,7 +115,7 @@ def enable(work):
                             n = min(n + 5, final)
                             clf.set_params(n_estimators=n)
                             clf.fit(xt, yt)
-                            store(stage, clf)
+                            write_state(stage, clf)
                             events(
                                 f"GBRT path {i + 1}/{len(groups)}: {n}/{final} trees"
                             )
@@ -158,19 +173,19 @@ def enable(work):
                             seed,
                             device,
                         )
-                    store(result_file, part)
+                    write_state(result_file, part)
                     if name == "GBRT":
                         stage.unlink(missing_ok=True)
                     events(f"{name} candidate group {i + 1}/{len(groups)} checkpointed")
                 else:
-                    part = load(result_file)
+                    part = read_state(result_file)
                 fit, selected, history = part
                 scores.extend(history)
                 loss = min(s["validation_mse"] for s in history)
                 if loss < best_loss:
                     best, best_p, best_loss = fit, selected, loss
             result = (best, best_p, scores)
-        store(all_done, result)
+        write_state(all_done, result)
         for path in work.glob("candidate-*.pkl"):
             path.unlink()
         return result
@@ -201,8 +216,8 @@ def enable(work):
     ns = {
         **vars(training),
         "work": work,
-        "load": load,
-        "store": store,
+        "load": read_state,
+        "store": write_state,
         "time": time,
         "events": events,
     }

@@ -1497,6 +1497,7 @@ def fit_predict(
     jobs: int = 1,
     importance_rows: int | None = None,
     on_result=None,
+    on_fitted=None,
 ) -> ModelResults:
     """Predict stock-month excess returns with the paper's annual forecasting design.
 
@@ -1837,6 +1838,17 @@ def fit_predict(
                 fit_train_rows = len(train_y)
                 fit_validation_rows = len(valid_y)
                 fit_industry_dummies = 0 if name == "OLS-3" else len(levels)
+            if on_fitted is not None:
+                # Capture the exact design used to make this forecast, including
+                # the full pre-test OLS universe and any training-only scaling.
+                if name == "OLS-3":
+                    spec = (BASELINE_FEATURES, (), (), None)
+                elif name == "OLS":
+                    spec = (design_columns, design_macros, ols_levels, ols_stats)
+                else:
+                    spec = (design_columns, design_macros, levels,
+                            macro_stats if name in scaled_models else None)
+                on_fitted(year, name, best, spec)
             forecasts.append(
                 test.loc[:, [*KEYS, "excess_return", *metadata]].assign(
                     model=name, prediction=prediction
